@@ -60,7 +60,7 @@ export function TransacoesTab(props: {
   return (
     <div className="space-y-6">
       <p className="text-sm text-muted-foreground">{lista.length} transações encontradas no período</p>
-      <section className="grid gap-4 sm:grid-cols-3">
+      <section className="grid grid-cols-3 gap-2 sm:gap-4">
         <Resumo label="Entradas" valor={brl(entradas)} tom="text-primary" />
         <Resumo label="Saídas" valor={brl(saidas)} tom="text-destructive" />
         <Resumo label="Resultado" valor={brl(entradas - saidas)} tom={entradas - saidas >= 0 ? "text-primary" : "text-destructive"} />
@@ -155,5 +155,5 @@ export function TransacoesTab(props: {
 }
 
 function Resumo({ label, valor, tom }: { label: string; valor: string; tom: string }) {
-  return <div className="rounded-xl border border-border bg-card p-5"><p className="mb-1 text-xs text-muted-foreground">{label}</p><p className={`font-display text-2xl font-bold ${tom}`}>{valor}</p></div>;
+  return <div className="rounded-xl border border-border bg-card p-3 sm:p-5"><p className="mb-1 text-xs text-muted-foreground">{label}</p><p className={`font-display text-sm sm:text-2xl font-bold ${tom}`}>{valor}</p></div>;
 }
