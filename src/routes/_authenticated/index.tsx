@@ -396,6 +396,7 @@ function Donut({ data }: { data: { name: string; value: number }[] }) {
 
 function Modal({ tipo, onClose, produtos, estoque, onVenda, onDespesa }: { tipo: "venda" | "despesa"; onClose: () => void; produtos: string[]; estoque: Estoque[]; onVenda: (v: Venda, fiado?: { cliente: string; vencimento: string; entrada: number }) => void; onDespesa: (d: Despesa) => void }) {
   const hoje = hojeLocal();
+  const cats = useContext(CatsCtx);
   const [fiado, setFiado] = useState(false);
   const [sel, setSel] = useState<Estoque | undefined>();
   const inp = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
