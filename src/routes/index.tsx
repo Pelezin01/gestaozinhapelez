@@ -242,10 +242,10 @@ function Donut({ data }: { data: { name: string; value: number }[] }) {
   return (
     <div>
       <ResponsiveContainer width="100%" height={180}>
-        <PieChart><Pie data={data} dataKey="value" innerRadius={50} outerRadius={80} paddingAngle={2} stroke="none">{data.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}</Pie><Tooltip {...tip} /></PieChart>
+        <PieChart><Pie data={data} dataKey="value" innerRadius={50} outerRadius={80} paddingAngle={2} stroke="none">{data.map((_, i) => <Cell key={i} fill={(COLORS[i % COLORS.length] ?? "")} />)}</Pie><Tooltip {...tip} /></PieChart>
       </ResponsiveContainer>
       <ul className="mt-2 space-y-1 text-sm">
-        {data.map((d, i) => <li key={d.name} className="flex justify-between"><span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />{d.name}</span><span className="text-muted-foreground">{total ? pct(d.value / total) : "—"}</span></li>)}
+        {data.map((d, i) => <li key={d.name} className="flex justify-between"><span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ background: (COLORS[i % COLORS.length] ?? "") }} />{d.name}</span><span className="text-muted-foreground">{total ? pct(d.value / total) : "—"}</span></li>)}
       </ul>
     </div>
   );
