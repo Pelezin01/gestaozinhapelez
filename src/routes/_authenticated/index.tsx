@@ -221,9 +221,9 @@ function Dashboard() {
           </div>
         </header>
 
-        <nav className="mb-6 flex gap-1 rounded-xl border border-border bg-card p-1 w-fit">
+        <nav className="mb-6 flex max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1 w-fit">
           {([["painel", "Painel"], ["contas", "Contas"], ["estoque", "Estoque"], ["receber", "Contas a receber"], ["marketing", "Marketing digital"]] as const).map(([k, l]) => (
-            <button key={k} onClick={() => setAba(k)} className={`rounded-lg px-4 py-2 text-sm font-semibold ${aba === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+            <button key={k} onClick={() => setAba(k)} className={`shrink-0 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold ${aba === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
               {l}{k === "receber" && futuro.length ? ` (${futuro.length})` : ""}
             </button>
           ))}
