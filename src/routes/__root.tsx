@@ -12,6 +12,7 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
+import { TemaProvider, useTema } from "@/lib/theme";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
 function NotFoundComponent() {
@@ -108,6 +109,12 @@ function RootShell({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              'try{if(localStorage.getItem("painel-tema-v1")==="escuro"){document.documentElement.classList.add("dark");document.documentElement.style.colorScheme="dark";}}catch(e){}',
+          }}
+        />
         <HeadContent />
       </head>
       <body>
@@ -122,10 +129,18 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
   return (
-    <QueryClientProvider client={queryClient}>
-      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <Outlet />
-      <Toaster richColors theme="dark" />
-    </QueryClientProvider>
+    <TemaProvider>
+      <QueryClientProvider client={queryClient}>
+        {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+        <Outlet />
+        <ThemedToaster />
+      </QueryClientProvider>
+    </TemaProvider>
+  );
+}
+
+function ThemedToaster() {
+  const { tema } = useTema();
+  return <Toaster richColors theme={tema === "escuro" ? "dark" : "light"} />;
   );
 }
