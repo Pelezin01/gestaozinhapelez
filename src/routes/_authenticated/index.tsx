@@ -32,12 +32,15 @@ export const Route = createFileRoute("/_authenticated/")({
   component: Dashboard,
 });
 
-type Categoria = "Dólar" | "Físico" | "Digital" | "Serviço" | "Marketing Digital";
+type Categoria = string;
 type Mkt = { id: string; data: string; produto: string; faturamento: number; anuncios: number; operacao: number; obs: string; conta: string };
 type Conta = { id: string; nome: string; tipo: string; inicial: number };
 type Transf = { id: string; data: string; de: string; para: string; valor: number };
 const TIPOS_CONTA = ["Banco", "Caixa", "Carteira Digital", "Corretora", "Outro"];
 const KEY4 = "painel-contas-v1";
+const KEY5 = "painel-categorias-v1";
+type Cats = { receitas: string[]; despesas: string[] };
+const CatsCtx = createContext<Cats>({ receitas: [], despesas: [] });
 const ContasCtx = createContext<Conta[]>([]);
 function ContaSelect(props: { name?: string; value?: string; defaultValue?: string | undefined; onChange?: (v: string) => void; className?: string }) {
   const contas = useContext(ContasCtx);
@@ -52,6 +55,9 @@ const pagoDe = (r: Receber) => r.pagamentos.reduce((s, p) => s + p.valor, 0);
 const restaDe = (r: Receber) => Math.max(0, r.valor - pagoDe(r));
 
 const CATS: Categoria[] = ["Dólar", "Físico", "Digital", "Serviço", "Marketing Digital"];
+// System categories used by automatic launches; they cannot be removed.
+const CATS_FIXAS = ["Marketing Digital"];
+const TIPOS_FIXOS = [COMPRA, PRO_LABORE, "Anúncios (MKT)", "Operação (MKT)"];
 const TIPOS = [COMPRA, "Anúncios (MKT)", "Operação (MKT)", "Marketing", "Aluguel", "Salários", PRO_LABORE, "Ferramentas", "Impostos", "Frete", "Outros"];
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
@@ -72,7 +78,11 @@ function Dashboard() {
   const [periodo, setPeriodo] = useState<Periodo>("mes");
   const [personalizado, setPersonalizado] = useState<Intervalo>({ inicio: "", fim: "" });
   const [modal, setModal] = useState<null | "venda" | "despesa">(null);
-  const [aba, setAba] = useState<"painel" | "contas" | "estoque" | "receber" | "marketing">("painel");
+  const [aba, setAba] = useState<"painel" | "contas" | "estoque" | "receber" | "marketing" | "categorias">("painel");
+  const [cats, setCats] = useState<Cats>({ receitas: CATS, despesas: TIPOS });
+  const [catsOk, setCatsOk] = useState(false);
+  useEffect(() => { const r = localStorage.getItem(KEY5); if (r) setCats(JSON.parse(r)); setCatsOk(true); }, []);
+  useEffect(() => { if (catsOk) localStorage.setItem(KEY5, JSON.stringify(cats)); }, [cats, catsOk]);
   const [mkt, setMkt] = useState<Mkt[]>([]);
   const [mktProds, setMktProds] = useState<string[]>([]);
   const [user, setUser] = useState<User | null>(null);
@@ -202,13 +212,13 @@ function Dashboard() {
     return [...m.values()].map((p) => ({ ...p, lucro: p.receita - p.custo, margem: p.receita ? (p.receita - p.custo) / p.receita : 0 })).sort((a, b) => b.lucro - a.lucro);
   }, [V]);
 
-  const porCat = CATS.map((c) => ({ name: c, value: produtos.filter((p) => p.categoria === c).reduce((s, p) => s + p.lucro, 0) })).filter((c) => c.value > 0);
-  const porTipo = TIPOS.map((t) => ({ name: t, value: D.filter((d) => d.tipo === t).reduce((s, d) => s + d.valor, 0) })).filter((c) => c.value > 0);
+  const porCat = [...new Set([...cats.receitas, ...produtos.map((p) => p.categoria)])].map((c) => ({ name: c, value: produtos.filter((p) => p.categoria === c).reduce((s, p) => s + p.lucro, 0) })).filter((c) => c.value > 0);
+  const porTipo = [...new Set([...cats.despesas, ...D.map((d) => d.tipo)])].map((t) => ({ name: t, value: D.filter((d) => d.tipo === t).reduce((s, d) => s + d.valor, 0) })).filter((c) => c.value > 0);
   const recentes = [...V.map((v) => ({ id: v.id, data: v.data, nome: `${v.produto} ×${v.qtd}`, valor: v.qtd * v.preco, tipo: "venda" as const })),
     ...Dp.map((d) => ({ id: d.id, data: d.data, nome: d.descricao, valor: -d.valor, tipo: "despesa" as const }))].sort((a, b) => b.data.localeCompare(a.data)).slice(0, 12);
 
   return (
-    <ContasCtx.Provider value={contas}>
+    <CatsCtx.Provider value={cats}><ContasCtx.Provider value={contas}>
     <div className="min-h-screen bg-background text-foreground">
       <div className="mx-auto max-w-7xl px-4 py-8 md:px-8">
         <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
@@ -225,7 +235,7 @@ function Dashboard() {
         </header>
 
         <nav className="mb-6 flex max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1 w-fit">
-          {([["painel", "Painel"], ["contas", "Contas"], ["estoque", "Estoque"], ["receber", "Contas a receber"], ["marketing", "Marketing digital"]] as const).map(([k, l]) => (
+          {([["painel", "Painel"], ["contas", "Contas"], ["estoque", "Estoque"], ["receber", "Contas a receber"], ["marketing", "Marketing digital"], ["categorias", "Categorias"]] as const).map(([k, l]) => (
             <button key={k} onClick={() => setAba(k)} className={`shrink-0 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold ${aba === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
               {l}{k === "receber" && futuro.length ? ` (${futuro.length})` : ""}
             </button>
@@ -237,6 +247,7 @@ function Dashboard() {
           {mktErro && <p className="mb-4 text-sm text-destructive">{mktErro}</p>}
           <MarketingTab itens={mkt} prods={mktProds} acoes={mktAcoes} />
         </>}
+        {aba === "categorias" && <CategoriasTab cats={cats} setCats={setCats} />}
         {aba === "receber" && <ReceberTab itens={receber} setItens={setReceber} />}
         {aba === "painel" && <>
         <section className="grid grid-cols-2 gap-4 lg:grid-cols-6">
@@ -351,7 +362,7 @@ function Dashboard() {
             pagamentos: fiado.entrada > 0 ? [{ id: uid(), data: v.data, valor: Math.min(fiado.entrada, v.qtd * v.preco), conta: v.conta }] : [], venda: { produto: v.produto, categoria: v.categoria, qtd: v.qtd, preco: v.preco, custo: v.custo } }]);
         }} onDespesa={(d) => setDespesas((s) => [...s, d])} />}
     </div>
-    </ContasCtx.Provider>
+    </ContasCtx.Provider></CatsCtx.Provider>
   );
 }
 
@@ -385,6 +396,7 @@ function Donut({ data }: { data: { name: string; value: number }[] }) {
 
 function Modal({ tipo, onClose, produtos, estoque, onVenda, onDespesa }: { tipo: "venda" | "despesa"; onClose: () => void; produtos: string[]; estoque: Estoque[]; onVenda: (v: Venda, fiado?: { cliente: string; vencimento: string; entrada: number }) => void; onDespesa: (d: Despesa) => void }) {
   const hoje = hojeLocal();
+  const cats = useContext(CatsCtx);
   const [fiado, setFiado] = useState(false);
   const [sel, setSel] = useState<Estoque | undefined>();
   const inp = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
@@ -406,7 +418,7 @@ function Modal({ tipo, onClose, produtos, estoque, onVenda, onDespesa }: { tipo:
         </div>
         {tipo === "venda" ? (<>
           <label className="block text-sm">Produto<input name="produto" list="prods" required className={inp} onChange={(e) => setSel(estoque.find((x) => x.produto === e.target.value))} /><datalist id="prods">{[...new Set([...estoque.map((x) => x.produto), ...produtos])].map((p) => <option key={p} value={p} />)}</datalist></label>
-          <label className="block text-sm">Categoria<select name="categoria" key={sel?.id ?? "n"} defaultValue={sel ? "Físico" : undefined} className={inp}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></label>
+          <label className="block text-sm">Categoria<select name="categoria" key={sel?.id ?? "n"} defaultValue={sel ? "Físico" : undefined} className={inp}>{cats.receitas.map((c) => <option key={c}>{c}</option>)}</select></label>
           <div className="grid grid-cols-3 gap-2">
             <label className="block text-sm">Qtd<input name="qtd" type="number" min="0" step="any" required className={inp} /></label>
             <label className="block text-sm">Preço un.<input name="preco" key={"p" + (sel?.id ?? "")} defaultValue={sel?.preco} type="number" min="0" step="any" required className={inp} /></label>
@@ -421,7 +433,7 @@ function Modal({ tipo, onClose, produtos, estoque, onVenda, onDespesa }: { tipo:
           </div>}
         </>) : (<>
           <label className="block text-sm">Descrição<input name="descricao" required className={inp} /></label>
-          <label className="block text-sm">Tipo<select name="tipo" className={inp}>{TIPOS.map((c) => <option key={c}>{c}</option>)}</select></label>
+          <label className="block text-sm">Tipo<select name="tipo" className={inp}>{cats.despesas.map((c) => <option key={c}>{c}</option>)}</select></label>
           <label className="block text-sm">Valor (R$)<input name="valor" type="number" min="0" step="any" required className={inp} /></label>
         </>)}
         <button className="w-full rounded-lg bg-primary py-2 font-semibold text-primary-foreground hover:opacity-90">Salvar</button>
@@ -798,6 +810,33 @@ function ContasTab({ contas, setContas, transf, setTransf, despesas, resumo, onR
           </table>
         </div> : <p className="text-sm text-muted-foreground">Nenhuma retirada registrada.</p>}
       </section>
+    </div>
+  );
+}
+
+function CategoriasTab({ cats, setCats }: { cats: Cats; setCats: React.Dispatch<React.SetStateAction<Cats>> }) {
+  const inp = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
+  const bloco = (k: keyof Cats, titulo: string, fixas: string[]) => (
+    <Card title={titulo}>
+      <form className="mb-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); const f = e.currentTarget; const n = String(new FormData(f).get("nome") ?? "").trim(); if (n && !cats[k].some((c) => c.toLowerCase() === n.toLowerCase())) setCats((s) => ({ ...s, [k]: [...s[k], n] })); f.reset(); }}>
+        <input name="nome" required placeholder="Nova categoria" aria-label={`Nova categoria de ${titulo}`} className={inp} />
+        <button className="shrink-0 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Adicionar</button>
+      </form>
+      <ul className="divide-y divide-border">
+        {cats[k].map((c) => (
+          <li key={c} className="flex items-center justify-between py-2 text-sm">
+            <span>{c}</span>
+            {fixas.includes(c) ? <span className="text-xs text-muted-foreground">automática</span> :
+              <button aria-label={`Excluir ${c}`} onClick={() => setCats((s) => ({ ...s, [k]: s[k].filter((x) => x !== c) }))} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">Excluir uma categoria só a tira das opções novas; lançamentos antigos continuam com ela.</p>
+      <div className="grid gap-6 md:grid-cols-2">{bloco("receitas", "Receitas", CATS_FIXAS)}{bloco("despesas", "Despesas", TIPOS_FIXOS)}</div>
     </div>
   );
 }
