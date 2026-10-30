@@ -4,6 +4,8 @@ import { Sparkles } from "lucide-react";
 import { gerarResumoSemanal } from "@/lib/marketing-summary.functions";
 import { Button } from "@/components/ui/button";
 import { criarRetirada, PRO_LABORE, type Despesa } from "@/lib/partner-withdrawals";
+import { ProdutosTab } from "@/components/produtos";
+import { TransacoesTab } from "@/components/transacoes";
 import Pedidos from "@/components/pedidos/Pedidos";
 import { usePurchaseOrders } from "@/hooks/usePurchaseOrders";
 import { reconciliarEstoque } from "@/lib/order-stock";
@@ -19,7 +21,7 @@ import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { TrendingUp, TrendingDown, Wallet, Percent, Plus, Trash2, X, LayoutDashboard, Package, HandCoins, Megaphone, ShoppingCart, Tags, LogOut } from "lucide-react";
+import { TrendingUp, TrendingDown, Wallet, Percent, Plus, Trash2, X, LayoutDashboard, ArrowLeftRight, Package, HandCoins, Megaphone, ShoppingCart, Tags, LogOut } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/")({
   head: () => ({
@@ -50,7 +52,7 @@ function ContaSelect(props: { name?: string; value?: string; defaultValue?: stri
   return <select name={props.name} value={props.value} defaultValue={props.defaultValue} onChange={(e) => props.onChange?.(e.target.value)} className={props.className ?? "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"}>{contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select>;
 }
 type Venda = { id: string; data: string; produto: string; categoria: Categoria; qtd: number; preco: number; custo: number; conta?: string | undefined };
-type Estoque = { id: string; produto: string; qtd: number; custo: number; preco: number };
+type Estoque = { id: string; produto: string; qtd: number; custo: number; preco: number; minimo?: number; sku?: string };
 type Pagamento = { id: string; data: string; valor: number; conta?: string | undefined };
 type Receber = { id: string; cliente: string; descricao: string; valor: number; vencimento: string; pagamentos: Pagamento[]; conta?: string | undefined;
   venda?: { produto: string; categoria: Categoria; qtd: number; preco: number; custo: number } };
@@ -81,7 +83,7 @@ function Dashboard() {
   const [periodo, setPeriodo] = useState<Periodo>("mes");
   const [personalizado, setPersonalizado] = useState<Intervalo>({ inicio: "", fim: "" });
   const [modal, setModal] = useState<null | "venda" | "despesa">(null);
-  const [aba, setAba] = useState<"painel" | "contas" | "estoque" | "receber" | "marketing" | "categorias" | "pedidos">("painel");
+  const [aba, setAba] = useState<"painel" | "transacoes" | "contas" | "estoque" | "receber" | "marketing" | "categorias" | "pedidos">("painel");
   const [cats, setCats] = useState<Cats>({ receitas: CATS, despesas: TIPOS });
   const [catsOk, setCatsOk] = useState(false);
   useEffect(() => { const r = localStorage.getItem(KEY5); if (r) setCats(JSON.parse(r)); setCatsOk(true); }, []);
@@ -232,8 +234,9 @@ function Dashboard() {
   const sair = async () => { await supabase.auth.signOut(); navigate({ to: "/auth", replace: true }); };
   const secoes = [
     ["painel", "Painel", LayoutDashboard],
+    ["transacoes", "Transações", ArrowLeftRight],
     ["contas", "Contas", Wallet],
-    ["estoque", "Estoque", Package],
+    ["estoque", "Produtos", Package],
     ["receber", "Contas a receber", HandCoins],
     ["marketing", "Marketing digital", Megaphone],
     ["pedidos", "Pedidos", ShoppingCart],
@@ -278,7 +281,12 @@ function Dashboard() {
         </header>
 
         {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} despesas={todasD} resumo={resumoContas} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={(id) => setDespesas((s) => s.filter((d) => d.id !== id))} />}
-        {aba === "estoque" && <EstoqueTab itens={estoque} setItens={setEstoque} onCompra={(d) => setDespesas((x) => [d, ...x])} />}
+        {aba === "estoque" && <ProdutosTab itens={estoque} setItens={setEstoque} contas={contas} hoje={hojeLocal} compra={COMPRA} onCompra={(d) => setDespesas((x) => [d, ...x])} />}
+        {aba === "transacoes" && <TransacoesTab vendas={vendas} recebidas={vendasRecebidas} vendasMkt={vendasMkt} despesas={despesas} despMkt={despMkt} transf={transf}
+          contas={contas} contaPadrao={contas[0]?.id ?? ""} categorias={cats.receitas} tipos={cats.despesas} noPeriodo={(d) => dentroPeriodo(d, intervalo)}
+          onEditVenda={(v) => setVendas((s) => s.map((x) => x.id === v.id ? v : x))} onDelVenda={(id) => setVendas((s) => s.filter((x) => x.id !== id))}
+          onEditDespesa={(d) => setDespesas((s) => s.map((x) => x.id === d.id ? d : x))} onDelDespesa={(id) => setDespesas((s) => s.filter((x) => x.id !== id))}
+          onDelTransf={(id) => setTransf((s) => s.filter((x) => x.id !== id))} />}
         {aba === "marketing" && <>
           {mktErro && <p className="mb-4 text-sm text-destructive">{mktErro}</p>}
           <MarketingTab itens={mkt} prods={mktProds} acoes={mktAcoes} />
@@ -481,70 +489,6 @@ function Modal({ tipo, onClose, produtos, estoque, onVenda, onDespesa }: { tipo:
 }
 
 const inp2 = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
-
-function EstoqueTab({ itens, setItens, onCompra }: { itens: Estoque[]; setItens: React.Dispatch<React.SetStateAction<Estoque[]>>; onCompra: (d: Despesa) => void }) {
-  const contas = useContext(ContasCtx);
-  const totalCusto = itens.reduce((s, i) => s + i.qtd * i.custo, 0);
-  const totalVenda = itens.reduce((s, i) => s + i.qtd * i.preco, 0);
-  const upd = (id: string, k: keyof Estoque, v: string) => setItens((s) => s.map((i) => i.id === id ? { ...i, [k]: k === "produto" ? v : Number(v) } : i));
-  function add(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault(); const f = new FormData(e.currentTarget);
-    const produto = String(f.get("produto")), qtd = Number(f.get("qtd")), custo = Number(f.get("custo")), conta = String(f.get("conta") ?? "");
-    setItens((s) => [...s, { id: uid(), produto, qtd, custo, preco: Number(f.get("preco")) }]);
-    // Paying for stock leaves the account; the cost hits profit only when sold.
-    if (conta && qtd * custo > 0) onCompra({ id: uid(), data: hojeLocal(), descricao: `Compra de estoque · ${produto}`, tipo: COMPRA, valor: qtd * custo, conta });
-    e.currentTarget.reset();
-  }
-  return (
-    <div className="space-y-6">
-      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Kpi label="Itens em estoque" value={itens.reduce((s, i) => s + i.qtd, 0).toLocaleString("pt-BR")} icon={<Wallet size={18} />} tone="text-chart-3" />
-        <Kpi label="Valor pago (custo)" value={brl(totalCusto)} icon={<TrendingDown size={18} />} tone="text-accent" />
-        <Kpi label="Valor de venda" value={brl(totalVenda)} icon={<TrendingUp size={18} />} tone="text-primary" />
-        <Kpi label="Lucro potencial" value={brl(totalVenda - totalCusto)} sub={totalVenda ? `Margem ${pct((totalVenda - totalCusto) / totalVenda)}` : undefined} icon={<Percent size={18} />} tone="text-primary" />
-      </section>
-      <Card title="Adicionar produto físico">
-        <form onSubmit={add} className="grid gap-2 md:grid-cols-5 md:items-end">
-          <label className="text-sm md:col-span-2">Produto<input name="produto" required className={inp2} /></label>
-          <label className="text-sm">Quantidade<input name="qtd" type="number" min="0" required className={inp2} /></label>
-          <label className="text-sm">Quanto pagou (un.)<input name="custo" type="number" min="0" step="any" required className={inp2} /></label>
-          <label className="text-sm">Preço de venda (un.)<input name="preco" type="number" min="0" step="any" required className={inp2} /></label>
-          <label className="text-sm md:col-span-5">Pago com a conta<select name="conta" defaultValue="" className={inp2}><option value="">Não descontar de nenhuma conta (já pago antes)</option>{contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
-          <button className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground md:col-span-5">Adicionar ao estoque</button>
-        </form>
-      </Card>
-      <Card title="Estoque atual">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-left text-muted-foreground"><tr className="border-b border-border">
-              <th className="py-2">Produto</th><th>Qtd</th><th>Pagou (un.)</th><th>Venda (un.)</th><th className="text-right">Lucro un.</th><th className="text-right">Margem</th><th className="text-right">Total em estoque</th><th></th>
-            </tr></thead>
-            <tbody>
-              {itens.map((i) => {
-                const m = i.preco ? (i.preco - i.custo) / i.preco : 0;
-                return (
-                  <tr key={i.id} className="border-b border-border/50">
-                    <td className="py-2 pr-2"><input value={i.produto} onChange={(e) => upd(i.id, "produto", e.target.value)} className={inp2} /></td>
-                    <td className="pr-2"><input type="number" value={i.qtd} onChange={(e) => upd(i.id, "qtd", e.target.value)} className={`${inp2} w-20`} />
-                      {i.qtd <= 5 && <span className="mt-1 block text-xs text-destructive">Estoque baixo</span>}</td>
-                    <td className="pr-2"><input type="number" step="any" value={i.custo} onChange={(e) => upd(i.id, "custo", e.target.value)} className={`${inp2} w-28`} /></td>
-                    <td className="pr-2"><input type="number" step="any" value={i.preco} onChange={(e) => upd(i.id, "preco", e.target.value)} className={`${inp2} w-28`} /></td>
-                    <td className="text-right font-semibold text-primary">{brl(i.preco - i.custo)}</td>
-                    <td className={`text-right ${m < 0.1 ? "text-destructive" : m < 0.4 ? "text-accent" : "text-primary"}`}>{pct(m)}</td>
-                    <td className="text-right">{brl(i.qtd * i.preco)}</td>
-                    <td className="pl-2"><button aria-label="Excluir" onClick={() => setItens((s) => s.filter((x) => x.id !== i.id))} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button></td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {!itens.length && <p className="py-6 text-center text-sm text-muted-foreground">Nenhum produto no estoque.</p>}
-        </div>
-        <p className="mt-3 text-xs text-muted-foreground">Ao lançar uma venda com o mesmo nome do produto, a quantidade é descontada automaticamente.</p>
-      </Card>
-    </div>
-  );
-}
 
 function ReceberTab({ itens, setItens }: { itens: Receber[]; setItens: React.Dispatch<React.SetStateAction<Receber[]>> }) {
   const hoje = hojeLocal();
