@@ -5,6 +5,8 @@ import { gerarResumoSemanal } from "@/lib/marketing-summary.functions";
 import { Button } from "@/components/ui/button";
 import { criarRetirada, movimentoDespesa, PRO_LABORE, type Despesa } from "@/lib/partner-withdrawals";
 import { carregarFinanceiro, limparEstoqueExemplo, LIMPEZA_EXEMPLOS } from "@/lib/financial-storage";
+import { DatePeriodFilter } from "@/components/date-period-filter";
+import { intervaloPeriodo, dentroPeriodo, type Periodo, type Intervalo } from "@/lib/date-period";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
@@ -66,7 +68,8 @@ function Dashboard() {
   const [vendas, setVendas] = useState<Venda[]>([]);
   const [despesas, setDespesas] = useState<Despesa[]>([]);
   const [ready, setReady] = useState(false);
-  const [periodo, setPeriodo] = useState("6");
+  const [periodo, setPeriodo] = useState<Periodo>("mes");
+  const [personalizado, setPersonalizado] = useState<Intervalo>({ inicio: "", fim: "" });
   const [modal, setModal] = useState<null | "venda" | "despesa">(null);
   const [aba, setAba] = useState<"painel" | "contas" | "estoque" | "receber" | "marketing">("painel");
   const [mkt, setMkt] = useState<Mkt[]>([]);
@@ -154,9 +157,7 @@ function Dashboard() {
   }, []);
   useEffect(() => { if (ready) localStorage.setItem(KEY, JSON.stringify({ vendas, despesas })); }, [vendas, despesas, ready]);
 
-  const corte = useMemo(() => {
-    const n = new Date(); return new Date(n.getFullYear(), n.getMonth() - (Number(periodo) - 1), 1).toISOString().slice(0, 10);
-  }, [periodo]);
+  const intervalo = intervaloPeriodo(periodo, new Date(), personalizado);
   const vendasRecebidas = useMemo(() => receber.flatMap((r) => r.pagamentos.map((p): Venda => {
     const f = r.valor ? p.valor / r.valor : 0;
     const v = r.venda;
@@ -171,9 +172,9 @@ function Dashboard() {
   ]);
   const todasV = [...vendas, ...vendasRecebidas, ...vendasMkt];
   const todasD = [...despesas, ...despMkt];
-  const V = todasV.filter((v) => v.data >= corte);
+  const V = todasV.filter((v) => dentroPeriodo(v.data, intervalo));
   const futuro = receber.filter((r) => restaDe(r) > 0);
-  const D = [...despesas, ...despMkt].filter((d) => d.data >= corte);
+  const D = todasD.filter((d) => dentroPeriodo(d.data, intervalo));
 
   const receita = V.reduce((s, v) => s + v.qtd * v.preco, 0);
   const cmv = V.reduce((s, v) => s + v.qtd * v.custo, 0);
@@ -210,9 +211,7 @@ function Dashboard() {
             <h1 className="font-display text-4xl font-bold">Gastos & Lucros</h1>
           </div>
           <div className="flex flex-wrap gap-2">
-            <select value={periodo} onChange={(e) => setPeriodo(e.target.value)} className="rounded-lg border border-input bg-card px-3 py-2 text-sm">
-              <option value="1">Este mês</option><option value="3">Últimos 3 meses</option><option value="6">Últimos 6 meses</option><option value="12">Últimos 12 meses</option>
-            </select>
+            <DatePeriodFilter periodo={periodo} intervalo={intervalo} onChange={(p, custom) => { if (custom) setPersonalizado(custom); setPeriodo(p); }} />
             <button onClick={() => setModal("venda")} className="inline-flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"><Plus size={16} />Venda</button>
             <button onClick={async () => { await supabase.auth.signOut(); navigate({ to: "/auth", replace: true }); }} className="rounded-lg border border-input px-3 py-2 text-sm text-muted-foreground hover:text-foreground" title={user?.email ?? ""}>Sair</button>
             <button onClick={() => setModal("despesa")} className="inline-flex items-center gap-1 rounded-lg bg-secondary px-4 py-2 text-sm font-semibold hover:bg-muted"><Plus size={16} />Despesa</button>
