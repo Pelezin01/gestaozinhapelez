@@ -33,18 +33,18 @@ type Transf = { id: string; data: string; de: string; para: string; valor: numbe
 const TIPOS_CONTA = ["Banco", "Caixa", "Carteira Digital", "Corretora", "Outro"];
 const KEY4 = "painel-contas-v1";
 const ContasCtx = createContext<Conta[]>([]);
-function ContaSelect(props: { name?: string; value?: string; defaultValue?: string; onChange?: (v: string) => void; className?: string }) {
+function ContaSelect(props: { name?: string; value?: string; defaultValue?: string | undefined; onChange?: (v: string) => void; className?: string }) {
   const contas = useContext(ContasCtx);
   return <select name={props.name} value={props.value} defaultValue={props.defaultValue} onChange={(e) => props.onChange?.(e.target.value)} className={props.className ?? "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"}>{contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select>;
 }
-type Venda = { id: string; data: string; produto: string; categoria: Categoria; qtd: number; preco: number; custo: number; conta?: string };
+type Venda = { id: string; data: string; produto: string; categoria: Categoria; qtd: number; preco: number; custo: number; conta?: string | undefined };
 type Estoque = { id: string; produto: string; qtd: number; custo: number; preco: number };
-type Pagamento = { id: string; data: string; valor: number; conta?: string };
-type Receber = { id: string; cliente: string; descricao: string; valor: number; vencimento: string; pagamentos: Pagamento[]; conta?: string;
+type Pagamento = { id: string; data: string; valor: number; conta?: string | undefined };
+type Receber = { id: string; cliente: string; descricao: string; valor: number; vencimento: string; pagamentos: Pagamento[]; conta?: string | undefined;
   venda?: { produto: string; categoria: Categoria; qtd: number; preco: number; custo: number } };
 const pagoDe = (r: Receber) => r.pagamentos.reduce((s, p) => s + p.valor, 0);
 const restaDe = (r: Receber) => Math.max(0, r.valor - pagoDe(r));
-type Despesa = { id: string; data: string; descricao: string; tipo: string; valor: number; conta?: string };
+type Despesa = { id: string; data: string; descricao: string; tipo: string; valor: number; conta?: string | undefined };
 
 const CATS: Categoria[] = ["Dólar", "Físico", "Digital", "Serviço", "Marketing Digital"];
 const TIPOS = ["Anúncios (MKT)", "Operação (MKT)", "Marketing", "Aluguel", "Salários", "Ferramentas", "Impostos", "Frete", "Outros"];
