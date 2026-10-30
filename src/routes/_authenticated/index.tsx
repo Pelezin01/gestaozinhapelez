@@ -5,6 +5,8 @@ import { gerarResumoSemanal } from "@/lib/marketing-summary.functions";
 import { Button } from "@/components/ui/button";
 import { criarRetirada, PRO_LABORE, type Despesa } from "@/lib/partner-withdrawals";
 import Pedidos from "@/components/pedidos/Pedidos";
+import { usePurchaseOrders } from "@/hooks/usePurchaseOrders";
+import { reconciliarEstoque } from "@/lib/order-stock";
 import { carregarFinanceiro, limparEstoqueExemplo, LIMPEZA_EXEMPLOS, COMPRA, RECLASSIFICA_COMPRAS, reclassificarCompras } from "@/lib/financial-storage";
 import { DatePeriodFilter } from "@/components/date-period-filter";
 import { intervaloPeriodo, dentroPeriodo, type Periodo, type Intervalo } from "@/lib/date-period";
@@ -158,6 +160,15 @@ function Dashboard() {
     if (raw) { const d = JSON.parse(raw); const limpar = !localStorage.getItem(LIMPEZA_EXEMPLOS + "-estoque"); if (limpar) { localStorage.setItem(KEY2 + "-backup-antes-limpeza", raw); d.estoque = limparEstoqueExemplo<Estoque>(d.estoque); localStorage.setItem(KEY2, JSON.stringify(d)); localStorage.setItem(LIMPEZA_EXEMPLOS + "-estoque", "1"); } setEstoque(d.estoque); setReceber(d.receber.map((x: Receber & { pago?: boolean }) => ({ ...x, pagamentos: x.pagamentos ?? (x.pago ? [{ id: uid(), data: x.vencimento, valor: x.valor }] : []) }))); }
   }, []);
   useEffect(() => { if (ready) localStorage.setItem(KEY2, JSON.stringify({ estoque, receber })); }, [estoque, receber, ready]);
+  const { orders: pedidos, isSuccess: pedidosOk } = usePurchaseOrders();
+  useEffect(() => {
+    if (!ready || !pedidosOk) return;
+    const K = "painel-pedidos-baixa-v1";
+    const r = reconciliarEstoque(pedidos, estoque, JSON.parse(localStorage.getItem(K) || "{}"));
+    if (!r) return;
+    localStorage.setItem(K, JSON.stringify(r.aplicado));
+    setEstoque(r.estoque);
+  }, [pedidos, pedidosOk, ready, estoque]);
 
   useEffect(() => {
     const raw = localStorage.getItem(KEY);
