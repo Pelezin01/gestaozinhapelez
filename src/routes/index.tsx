@@ -1,4 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { Sparkles } from "lucide-react";
+import { gerarResumoSemanal } from "@/lib/marketing-summary.functions";
 import { useEffect, useMemo, useState } from "react";
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart,
@@ -522,6 +525,7 @@ function MarketingTab({ itens, setItens, prods, setProds }: { itens: Mkt[]; setI
         <Kpi label={lucro >= 0 ? "Lucro" : "Prejuízo"} value={brl(lucro)} sub={fat ? `Margem ${pct(lucro / fat)}` : undefined} icon={<Wallet size={18} />} tone={tone(lucro)} />
         <Kpi label="ROAS" value={ads ? `${(fat / ads).toFixed(2)}x` : "—"} sub="Faturamento ÷ anúncios" icon={<Percent size={18} />} tone="text-chart-3" />
       </section>
+      <ResumoIA itens={itens} />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card title="Produtos">
           <form onSubmit={(e) => { e.preventDefault(); const v = novoProd.trim(); if (v && !prods.includes(v)) setProds((s) => [...s, v]); setNovoProd(""); }} className="flex gap-2">
@@ -562,6 +566,57 @@ function MarketingTab({ itens, setItens, prods, setProds }: { itens: Mkt[]; setI
               <td className="pl-2"><button aria-label="Excluir" onClick={() => setItens((s) => s.filter((x) => x.id !== i.id))} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button></td></tr>); })}</tbody>
         </table>{!doMes.length && <p className="py-6 text-center text-sm text-muted-foreground">Nenhum lançamento neste mês.</p>}</div>
       </Card>
+    </div>
+  );
+}
+
+const somaDia = (l: Mkt[]) => ({ faturamento: l.reduce((s, i) => s + i.faturamento, 0), anuncios: l.reduce((s, i) => s + i.anuncios, 0), operacao: l.reduce((s, i) => s + i.operacao, 0) });
+const diaMenos = (base: string, n: number) => { const d = new Date(base + "T12:00:00"); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
+
+function ResumoIA({ itens }: { itens: Mkt[] }) {
+  const gerar = useServerFn(gerarResumoSemanal);
+  const [texto, setTexto] = useState("");
+  const [quando, setQuando] = useState("");
+  const [erro, setErro] = useState("");
+  const [carregando, setCarregando] = useState(false);
+  useEffect(() => { const r = localStorage.getItem("painel-resumo-ia"); if (r) { const d = JSON.parse(r); setTexto(d.texto); setQuando(d.quando); } }, []);
+  const hoje = hojeLocal(), ini = diaMenos(hoje, 6), iniAnt = diaMenos(hoje, 13);
+  const semana = itens.filter((i) => i.data >= ini && i.data <= hoje);
+  const anterior = itens.filter((i) => i.data >= iniAnt && i.data < ini);
+  async function run() {
+    setCarregando(true); setErro("");
+    const nomes = [...new Set(semana.map((i) => i.produto))];
+    try {
+      const r = await gerar({ data: {
+        periodo: `${ini} a ${hoje}`,
+        produtos: nomes.map((p) => { const t = somaDia(semana.filter((i) => i.produto === p)); const lucro = t.faturamento - t.anuncios - t.operacao; return { produto: p, ...t, lucro, margem: t.faturamento ? +(lucro / t.faturamento).toFixed(3) : 0 }; }),
+        dias: semana.map((i) => ({ data: i.data, produto: i.produto, faturamento: i.faturamento, anuncios: i.anuncios, operacao: i.operacao, resultado: i.faturamento - i.anuncios - i.operacao })),
+        semanaAnterior: somaDia(anterior),
+      } });
+      if (r.erro) setErro(r.erro);
+      else { const q = new Date().toLocaleString("pt-BR"); setTexto(r.texto); setQuando(q); localStorage.setItem("painel-resumo-ia", JSON.stringify({ texto: r.texto, quando: q })); }
+    } catch { setErro("Não foi possível gerar o resumo agora."); }
+    setCarregando(false);
+  }
+  return (
+    <div className="rounded-xl border border-chart-3/40 bg-card p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="font-display flex items-center gap-2 text-lg font-semibold"><Sparkles size={18} className="text-chart-3" />Resumo semanal com IA</h2>
+          <p className="text-xs text-muted-foreground">Últimos 7 dias ({ini.split("-").reverse().join("/")} a {hoje.split("-").reverse().join("/")}) · {semana.length} lançamento(s){quando && ` · gerado em ${quando}`}</p>
+        </div>
+        <button onClick={run} disabled={carregando || !semana.length} className="rounded-lg bg-chart-3 px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-40">
+          {carregando ? "Analisando…" : texto ? "Atualizar resumo" : "Gerar resumo"}
+        </button>
+      </div>
+      {!semana.length && <p className="mt-3 text-sm text-muted-foreground">Sem lançamentos nos últimos 7 dias.</p>}
+      {erro && <p className="mt-3 text-sm text-destructive">{erro}</p>}
+      {texto && <div className="mt-4 space-y-1 text-sm leading-relaxed">{texto.split("\n").map((l, i) => {
+        const t = l.replace(/\*\*/g, "");
+        if (/^#{1,3} /.test(t)) return <h3 key={i} className="font-display pt-3 text-base font-semibold text-chart-3">{t.replace(/^#+ /, "")}</h3>;
+        if (/^\s*[-*] /.test(t)) return <p key={i} className="pl-4 before:mr-2 before:content-['•']">{t.replace(/^\s*[-*] /, "")}</p>;
+        return t.trim() ? <p key={i}>{t}</p> : null;
+      })}</div>}
     </div>
   );
 }
