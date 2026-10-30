@@ -12,3 +12,4 @@
 - Marketing digital data (products, daily entries, AI summaries) lives in Lovable Cloud tables scoped per user via RLS; other tabs still use browser localStorage. Why: user needs marketing data across devices.
 - AI summaries go through a requireSupabaseAuth server function calling Lovable AI Gateway (Responses API). Why: keeps the key server-side and blocks anonymous credit use.
 - The whole dashboard lives under src/routes/_authenticated (client-only gate redirecting to /auth). Why: user wants login before entering the panel, not per tab.
+- Partner withdrawals use the existing expense ledger and its persistence, with shared creation and debit helpers in src/lib/partner-withdrawals.ts. Why: account balances, expense totals, and monthly profit must reflect each withdrawal once.
