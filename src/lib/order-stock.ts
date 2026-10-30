@@ -21,8 +21,8 @@ export function reconciliarEstoque<E extends Est>(pedidos: Pedido[], estoque: E[
   const delta: Record<string, number> = {};
   for (const k of new Set([...Object.keys(alvo), ...Object.keys(aplicado)])) {
     const d = (alvo[k] ?? 0) - (aplicado[k] ?? 0);
-    if (d) { const pid = k.split("|")[1]; delta[pid] = (delta[pid] ?? 0) + d; }
+    if (d) { const pid = k.split("|")[1] ?? ""; delta[pid] = (delta[pid] ?? 0) + d; }
   }
   if (!Object.keys(delta).length) return null;
-  return { estoque: estoque.map((e) => (delta[e.id] ? { ...e, qtd: e.qtd - delta[e.id] } : e)), aplicado: alvo };
+  return { estoque: estoque.map((e) => { const d = delta[e.id]; return d ? { ...e, qtd: e.qtd - d } : e; }), aplicado: alvo };
 }
