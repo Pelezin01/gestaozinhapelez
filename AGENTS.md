@@ -8,3 +8,6 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+- Marketing digital data (products, daily entries, AI summaries) lives in Lovable Cloud tables scoped per user via RLS; other tabs still use browser localStorage. Why: user needs marketing data across devices.
+- AI summaries go through a requireSupabaseAuth server function calling Lovable AI Gateway (Responses API). Why: keeps the key server-side and blocks anonymous credit use.
