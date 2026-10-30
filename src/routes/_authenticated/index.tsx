@@ -3,7 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Sparkles } from "lucide-react";
 import { gerarResumoSemanal } from "@/lib/marketing-summary.functions";
 import { supabase } from "@/integrations/supabase/client";
-import { Link } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -12,7 +12,7 @@ import {
 } from "recharts";
 import { TrendingUp, TrendingDown, Wallet, Percent, Plus, Trash2, X } from "lucide-react";
 
-export const Route = createFileRoute("/")({
+export const Route = createFileRoute("/_authenticated/")({
   head: () => ({
     meta: [
       { title: "Painel Financeiro — Gastos e Lucros" },
@@ -90,6 +90,7 @@ function Dashboard() {
   const [mkt, setMkt] = useState<Mkt[]>([]);
   const [mktProds, setMktProds] = useState<string[]>([]);
   const [user, setUser] = useState<User | null>(null);
+  const navigate = useNavigate();
   const [mktErro, setMktErro] = useState("");
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => setUser(data.user));
@@ -218,6 +219,7 @@ function Dashboard() {
               <option value="1">Este mês</option><option value="3">Últimos 3 meses</option><option value="6">Últimos 6 meses</option><option value="12">Últimos 12 meses</option>
             </select>
             <button onClick={() => setModal("venda")} className="inline-flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"><Plus size={16} />Venda</button>
+            <button onClick={async () => { await supabase.auth.signOut(); navigate({ to: "/auth", replace: true }); }} className="rounded-lg border border-input px-3 py-2 text-sm text-muted-foreground hover:text-foreground" title={user?.email ?? ""}>Sair</button>
             <button onClick={() => setModal("despesa")} className="inline-flex items-center gap-1 rounded-lg bg-secondary px-4 py-2 text-sm font-semibold hover:bg-muted"><Plus size={16} />Despesa</button>
           </div>
         </header>
@@ -230,20 +232,10 @@ function Dashboard() {
           ))}
         </nav>
         {aba === "estoque" && <EstoqueTab itens={estoque} setItens={setEstoque} />}
-        {aba === "marketing" && (user ? <>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>Salvo online como {user.email}</span>
-            <button onClick={() => supabase.auth.signOut()} className="underline">Sair</button>
-          </div>
+        {aba === "marketing" && <>
           {mktErro && <p className="mb-4 text-sm text-destructive">{mktErro}</p>}
           <MarketingTab itens={mkt} prods={mktProds} acoes={mktAcoes} />
-        </> : (
-          <div className="rounded-xl border border-border bg-card p-8 text-center">
-            <h2 className="font-display text-xl font-semibold">Entre para usar o Marketing digital</h2>
-            <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">Seus produtos, lançamentos e resumos ficam salvos online e você acessa de qualquer dispositivo. Os dados já salvos neste navegador são enviados para sua conta no primeiro acesso.</p>
-            <Link to="/auth" className="mt-4 inline-block rounded-lg bg-primary px-5 py-2 font-semibold text-primary-foreground">Entrar ou criar conta</Link>
-          </div>
-        ))}
+        </>}
         {aba === "receber" && <ReceberTab itens={receber} setItens={setReceber} />}
         {aba === "painel" && <>
         <section className="grid grid-cols-2 gap-4 lg:grid-cols-5">

@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 import "@lovable.dev/cloud-auth-js/styles.css";
@@ -26,6 +26,7 @@ function AuthPage() {
   const [msg, setMsg] = useState("");
   const [erro, setErro] = useState("");
   const [loading, setLoading] = useState(false);
+  useEffect(() => { supabase.auth.getUser().then(({ data }) => { if (data.user) navigate({ to: "/" }); }); }, [navigate]);
   const inp = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
 
   async function submit(e: React.FormEvent) {
@@ -56,7 +57,7 @@ function AuthPage() {
         <div>
           <p className="text-xs uppercase tracking-widest text-primary">Gestão financeira</p>
           <h1 className="font-display text-2xl font-bold">{modo === "entrar" ? "Entrar" : "Criar conta"}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Seus dados de marketing ficam salvos online e acessíveis em qualquer dispositivo.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Entre para acessar o painel de gastos e lucros.</p>
         </div>
         <button type="button" onClick={() => social("google")} className="w-full rounded-lg border border-input bg-background py-2 text-sm font-semibold hover:bg-muted">Continuar com Google</button>
         <button type="button" className="lovable-auth-button w-full" onClick={() => social("lovable")}>Continue with Lovable</button>
@@ -71,7 +72,6 @@ function AuthPage() {
         <button onClick={() => setModo(modo === "entrar" ? "criar" : "entrar")} className="w-full text-sm text-muted-foreground underline">
           {modo === "entrar" ? "Não tem conta? Criar conta" : "Já tem conta? Entrar"}
         </button>
-        <a href="/" className="block text-center text-xs text-muted-foreground">Voltar ao painel</a>
       </div>
     </div>
   );
