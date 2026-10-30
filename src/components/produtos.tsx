@@ -85,10 +85,10 @@ export function ProdutosTab({ itens, setItens, contas, hoje, compra, onCompra }:
         </div>
       </div>
 
-      <section className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-border bg-card p-5"><p className="mb-1 text-xs text-muted-foreground">Total de itens em estoque</p><p className="font-display text-2xl font-bold">{visiveis.reduce((s, p) => s + p.qtd, 0).toLocaleString("pt-BR")} un.</p>{ocultos.size > 0 && <p className="mt-1 text-xs text-muted-foreground">{ocultos.size} produto(s) oculto(s)</p>}</div>
-        <div className="rounded-xl border border-border bg-card p-5"><p className="mb-1 text-xs text-muted-foreground">Valor em estoque (custo)</p><p className="font-display text-2xl font-bold text-primary">{brl(valorCusto)}</p></div>
-        <div className="rounded-xl border border-border bg-card p-5"><p className="mb-1 text-xs text-muted-foreground">Valor de faturamento total</p><p className="font-display text-2xl font-bold text-primary">{brl(valorVenda)}</p></div>
+      <section className="grid grid-cols-3 gap-2 sm:gap-4">
+        <div className="rounded-xl border border-border bg-card p-3 sm:p-5"><p className="mb-1 text-xs text-muted-foreground">Total de itens em estoque</p><p className="font-display text-sm font-bold sm:text-2xl">{visiveis.reduce((s, p) => s + p.qtd, 0).toLocaleString("pt-BR")} un.</p>{ocultos.size > 0 && <p className="mt-1 text-xs text-muted-foreground">{ocultos.size} produto(s) oculto(s)</p>}</div>
+        <div className="rounded-xl border border-border bg-card p-3 sm:p-5"><p className="mb-1 text-xs text-muted-foreground">Valor em estoque (custo)</p><p className="font-display text-sm font-bold sm:text-2xl text-primary">{brl(valorCusto)}</p></div>
+        <div className="rounded-xl border border-border bg-card p-3 sm:p-5"><p className="mb-1 text-xs text-muted-foreground">Valor de faturamento total</p><p className="font-display text-sm font-bold sm:text-2xl text-primary">{brl(valorVenda)}</p></div>
       </section>
 
       {baixo.length > 0 && <div className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning/5 p-4">
