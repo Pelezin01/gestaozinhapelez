@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { entradaEstoque } from "@/lib/stock-entry";
 import type { Despesa } from "@/lib/partner-withdrawals";
 
-export type Produto = { id: string; produto: string; qtd: number; custo: number; preco: number; minimo?: number; sku?: string };
+export type Produto = { id: string; produto: string; qtd: number; custo: number; preco: number; minimo?: number | undefined; sku?: string | undefined };
 type Mov = { id: string; data: string; produtoId: string; produto: string; qtd: number; total: number };
 type Conta = { id: string; nome: string };
 
