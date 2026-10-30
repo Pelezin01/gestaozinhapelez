@@ -1,0 +1,159 @@
+import { useState } from "react";
+import { ArrowDownRight, ArrowRightLeft, ArrowUpRight, Pencil, Search, Trash2 } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import type { Despesa } from "@/lib/partner-withdrawals";
+
+export type TxVenda = { id: string; data: string; produto: string; categoria: string; qtd: number; preco: number; custo: number; conta?: string | undefined };
+export type TxTransf = { id: string; data: string; de: string; para: string; valor: number };
+type Conta = { id: string; nome: string };
+
+type Linha = {
+  id: string; data: string; descricao: string; categoria: string; conta: string; valor: number;
+  tipo: "receita" | "despesa" | "transferencia"; origem: "venda" | "despesa" | "transf" | "fiado" | "marketing"; qtd?: number;
+};
+
+const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const dataBR = (d: string) => d.split("-").reverse().join("/");
+const inp = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
+const ORIGEM: Record<Linha["origem"], string> = { venda: "Venda", despesa: "Despesa", transf: "Transferência", fiado: "Recebimento de fiado", marketing: "Marketing digital" };
+
+export function TransacoesTab(props: {
+  vendas: TxVenda[]; recebidas: TxVenda[]; vendasMkt: TxVenda[]; despesas: Despesa[]; despMkt: Despesa[]; transf: TxTransf[];
+  contas: Conta[]; contaPadrao: string; categorias: string[]; tipos: string[]; noPeriodo: (data: string) => boolean;
+  onEditVenda: (v: TxVenda) => void; onDelVenda: (id: string) => void;
+  onEditDespesa: (d: Despesa) => void; onDelDespesa: (id: string) => void; onDelTransf: (id: string) => void;
+}) {
+  const { contas } = props;
+  const nome = (id?: string) => contas.find((c) => c.id === (id || props.contaPadrao))?.nome ?? "—";
+  const [busca, setBusca] = useState("");
+  const [tipo, setTipo] = useState("all");
+  const [conta, setConta] = useState("all");
+  const [editV, setEditV] = useState<TxVenda | null>(null);
+  const [editD, setEditD] = useState<Despesa | null>(null);
+
+  const v2l = (v: TxVenda, origem: Linha["origem"]): Linha => ({ id: v.id, data: v.data, descricao: v.produto, categoria: v.categoria, conta: v.conta || props.contaPadrao, valor: v.qtd * v.preco, tipo: "receita", origem, qtd: v.qtd });
+  const d2l = (d: Despesa, origem: Linha["origem"]): Linha => ({ id: d.id, data: d.data, descricao: d.descricao, categoria: d.tipo, conta: d.conta || props.contaPadrao, valor: d.valor, tipo: "despesa", origem });
+  const todas: Linha[] = [
+    ...props.vendas.map((v) => v2l(v, "venda")), ...props.recebidas.map((v) => v2l(v, "fiado")), ...props.vendasMkt.map((v) => v2l(v, "marketing")),
+    ...props.despesas.map((d) => d2l(d, "despesa")), ...props.despMkt.map((d) => d2l(d, "marketing")),
+    ...props.transf.map((t): Linha => ({ id: t.id, data: t.data, descricao: `${nome(t.de)} → ${nome(t.para)}`, categoria: "Transferência", conta: t.de, valor: t.valor, tipo: "transferencia", origem: "transf" })),
+  ].sort((a, b) => b.data.localeCompare(a.data));
+
+  const lista = todas.filter((l) => props.noPeriodo(l.data)
+    && (tipo === "all" || l.tipo === tipo)
+    && (conta === "all" || l.conta === conta || (l.origem === "transf" && props.transf.find((t) => t.id === l.id)?.para === conta))
+    && (l.descricao + " " + l.categoria).toLowerCase().includes(busca.toLowerCase()));
+  const entradas = lista.filter((l) => l.tipo === "receita").reduce((s, l) => s + l.valor, 0);
+  const saidas = lista.filter((l) => l.tipo === "despesa").reduce((s, l) => s + l.valor, 0);
+
+  const editar = (l: Linha) => {
+    if (l.origem === "venda") setEditV(props.vendas.find((v) => v.id === l.id) ?? null);
+    if (l.origem === "despesa") setEditD(props.despesas.find((d) => d.id === l.id) ?? null);
+  };
+  const excluir = (l: Linha) => {
+    if (!confirm("Excluir esta transação? Isso altera o saldo da conta e o fechamento.")) return;
+    if (l.origem === "venda") props.onDelVenda(l.id);
+    if (l.origem === "despesa") props.onDelDespesa(l.id);
+    if (l.origem === "transf") props.onDelTransf(l.id);
+  };
+
+  return (
+    <div className="space-y-6">
+      <p className="text-sm text-muted-foreground">{lista.length} transações encontradas no período</p>
+      <section className="grid gap-4 sm:grid-cols-3">
+        <Resumo label="Entradas" valor={brl(entradas)} tom="text-primary" />
+        <Resumo label="Saídas" valor={brl(saidas)} tom="text-destructive" />
+        <Resumo label="Resultado" valor={brl(entradas - saidas)} tom={entradas - saidas >= 0 ? "text-primary" : "text-destructive"} />
+      </section>
+
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <div className="relative flex-1">
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <input placeholder="Buscar transações..." value={busca} onChange={(e) => setBusca(e.target.value)} className={`${inp} pl-9`} />
+        </div>
+        <select aria-label="Tipo" value={tipo} onChange={(e) => setTipo(e.target.value)} className={`${inp} sm:w-44`}>
+          <option value="all">Todos os tipos</option><option value="receita">Receitas</option><option value="despesa">Despesas</option><option value="transferencia">Transferências</option>
+        </select>
+        <select aria-label="Conta" value={conta} onChange={(e) => setConta(e.target.value)} className={`${inp} sm:w-44`}>
+          <option value="all">Todas as contas</option>{contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+        </select>
+      </div>
+
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead><tr className="border-b border-border bg-muted/50 text-left text-muted-foreground">
+              <th className="px-4 py-3 font-medium">Transação</th><th className="px-4 py-3 font-medium">Qtd</th><th className="px-4 py-3 font-medium">Categoria</th>
+              <th className="px-4 py-3 font-medium">Conta</th><th className="px-4 py-3 font-medium">Data</th><th className="px-4 py-3 text-right font-medium">Valor</th><th className="px-4 py-3"></th>
+            </tr></thead>
+            <tbody>
+              {lista.length === 0 ? (
+                <tr><td colSpan={7} className="px-4 py-12 text-center text-muted-foreground">Nenhuma transação encontrada. Use "+ Venda" ou "+ Despesa" para começar.</td></tr>
+              ) : lista.map((l) => {
+                const Icone = l.tipo === "receita" ? ArrowUpRight : l.tipo === "despesa" ? ArrowDownRight : ArrowRightLeft;
+                const tom = l.tipo === "receita" ? "text-primary" : l.tipo === "despesa" ? "text-destructive" : "text-muted-foreground";
+                const editavel = l.origem === "venda" || l.origem === "despesa";
+                return (
+                  <tr key={l.origem + l.id} className="border-b border-border last:border-0 hover:bg-muted/30">
+                    <td className="px-4 py-3"><div className="flex items-center gap-3">
+                      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted ${tom}`}><Icone size={16} /></span>
+                      <div><p className="font-medium">{l.descricao}</p><p className="text-xs text-muted-foreground">{ORIGEM[l.origem]}</p></div>
+                    </div></td>
+                    <td className="px-4 py-3 text-muted-foreground">{l.qtd !== undefined ? Number(l.qtd.toFixed(2)) : "—"}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{l.categoria}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{nome(l.conta)}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{dataBR(l.data)}</td>
+                    <td className={`px-4 py-3 text-right font-semibold ${tom}`}>{l.tipo === "receita" ? "+" : l.tipo === "despesa" ? "−" : ""}{brl(l.valor)}</td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      {editavel && <button aria-label="Editar transação" onClick={() => editar(l)} className="mr-2 text-muted-foreground hover:text-foreground"><Pencil size={14} /></button>}
+                      {(editavel || l.origem === "transf") ? <button aria-label="Excluir transação" onClick={() => excluir(l)} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
+                        : <span className="text-xs text-muted-foreground" title="Edite na aba de origem">aba de origem</span>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <Dialog open={!!editV} onOpenChange={(o) => { if (!o) setEditV(null); }}>
+        <DialogContent><DialogHeader><DialogTitle>Editar venda</DialogTitle></DialogHeader>
+          {editV && <form key={editV.id} className="grid gap-3" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget);
+            props.onEditVenda({ ...editV, data: String(f.get("data")), produto: String(f.get("produto")), categoria: String(f.get("categoria")), qtd: Number(f.get("qtd")), preco: Number(f.get("preco")), custo: Number(f.get("custo")), conta: String(f.get("conta")) }); setEditV(null); }}>
+            <label className="text-sm">Produto<input name="produto" required defaultValue={editV.produto} className={inp} /></label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="text-sm">Data<input name="data" type="date" required defaultValue={editV.data} className={inp} /></label>
+              <label className="text-sm">Categoria<select name="categoria" defaultValue={editV.categoria} className={inp}>{[...new Set([...props.categorias, editV.categoria])].map((c) => <option key={c}>{c}</option>)}</select></label>
+              <label className="text-sm">Quantidade<input name="qtd" type="number" step="any" min="0" required defaultValue={editV.qtd} className={inp} /></label>
+              <label className="text-sm">Preço un.<input name="preco" type="number" step="any" min="0" required defaultValue={editV.preco} className={inp} /></label>
+              <label className="text-sm">Custo un.<input name="custo" type="number" step="any" min="0" required defaultValue={editV.custo} className={inp} /></label>
+              <label className="text-sm">Conta<select name="conta" defaultValue={editV.conta || props.contaPadrao} className={inp}>{contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
+            </div>
+            <button className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground">Salvar alterações</button>
+          </form>}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!editD} onOpenChange={(o) => { if (!o) setEditD(null); }}>
+        <DialogContent><DialogHeader><DialogTitle>Editar despesa</DialogTitle></DialogHeader>
+          {editD && <form key={editD.id} className="grid gap-3" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget);
+            props.onEditDespesa({ ...editD, data: String(f.get("data")), descricao: String(f.get("descricao")), tipo: String(f.get("tipo")), valor: Number(f.get("valor")), conta: String(f.get("conta")) }); setEditD(null); }}>
+            <label className="text-sm">Descrição<input name="descricao" required defaultValue={editD.descricao} className={inp} /></label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="text-sm">Data<input name="data" type="date" required defaultValue={editD.data} className={inp} /></label>
+              <label className="text-sm">Tipo<select name="tipo" defaultValue={editD.tipo} className={inp}>{[...new Set([...props.tipos, editD.tipo])].map((c) => <option key={c}>{c}</option>)}</select></label>
+              <label className="text-sm">Valor<input name="valor" type="number" step="any" min="0" required defaultValue={editD.valor} className={inp} /></label>
+              <label className="text-sm">Conta<select name="conta" defaultValue={editD.conta || props.contaPadrao} className={inp}>{contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
+            </div>
+            <button className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground">Salvar alterações</button>
+          </form>}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function Resumo({ label, valor, tom }: { label: string; valor: string; tom: string }) {
+  return <div className="rounded-xl border border-border bg-card p-5"><p className="mb-1 text-xs text-muted-foreground">{label}</p><p className={`font-display text-2xl font-bold ${tom}`}>{valor}</p></div>;
+}
