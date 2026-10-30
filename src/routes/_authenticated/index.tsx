@@ -448,7 +448,11 @@ function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf }: { o
   const [prodId, setProdId] = useState("");
   const [qtd, setQtd] = useState("1");
   const [erro, setErro] = useState("");
+  const [valorTxt, setValorTxt] = useState("");
+  const [valorManual, setValorManual] = useState(false);
   const sel = estoque.find((x) => x.id === prodId);
+  // Total follows product price × quantity until the user types their own amount.
+  useEffect(() => { if (sel && !valorManual) setValorTxt(String(+(sel.preco * (Number(qtd) || 0)).toFixed(2))); }, [sel, qtd, valorManual]);
   const inp = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -482,13 +486,13 @@ function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf }: { o
         {tipo === "receita" && <>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2 text-sm">Produto
-              <select aria-label="Produto" value={prodId} onChange={(e) => setProdId(e.target.value)} className={inp}><option value="">Sem produto</option>{estoque.map((x) => <option key={x.id} value={x.id}>{x.produto} ({x.qtd} un.)</option>)}</select>
+              <select aria-label="Produto" value={prodId} onChange={(e) => { setProdId(e.target.value); setValorManual(false); }} className={inp}><option value="">Sem produto</option>{estoque.map((x) => <option key={x.id} value={x.id}>{x.produto} ({x.qtd} un.)</option>)}</select>
               {!sel && <><input name="nome" list="prods" placeholder="Ou digite o nome" className={inp} /><datalist id="prods">{produtos.map((p) => <option key={p} value={p} />)}</datalist></>}
             </div>
             <label className="block text-sm">Quantidade<input name="qtd" type="number" min="0.01" step="any" required value={qtd} onChange={(e) => setQtd(e.target.value)} className={inp} /></label>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <label className="block text-sm">Valor total (R$)<input name="valor" key={"v" + prodId} defaultValue={sel ? +(sel.preco * (Number(qtd) || 1)).toFixed(2) : undefined} type="number" min="0" step="any" required placeholder="0,00" className={inp} /></label>
+            <label className="block text-sm">Valor total (R$)<input name="valor" value={valorTxt} onChange={(e) => { setValorTxt(e.target.value); setValorManual(true); }} type="number" min="0" step="any" required placeholder="0,00" className={inp} /></label>
             <label className="block text-sm">Data<input name="data" type="date" defaultValue={hoje} required className={inp} /></label>
           </div>
           {sel ? <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">Custo calculado pela aba Produtos: <b className="text-foreground">{brl(sel.custo * (Number(qtd) || 0))}</b> ({brl(sel.custo)} por un.) · Em estoque: {sel.qtd} un.</p>
