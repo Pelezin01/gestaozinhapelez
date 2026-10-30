@@ -14,7 +14,87 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      mkt_lancamentos: {
+        Row: {
+          anuncios: number
+          created_at: string
+          data: string
+          faturamento: number
+          id: string
+          obs: string
+          operacao: number
+          produto: string
+          user_id: string
+        }
+        Insert: {
+          anuncios?: number
+          created_at?: string
+          data: string
+          faturamento?: number
+          id?: string
+          obs?: string
+          operacao?: number
+          produto: string
+          user_id?: string
+        }
+        Update: {
+          anuncios?: number
+          created_at?: string
+          data?: string
+          faturamento?: number
+          id?: string
+          obs?: string
+          operacao?: number
+          produto?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      mkt_produtos: {
+        Row: {
+          created_at: string
+          id: string
+          nome: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          nome: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          nome?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      mkt_resumos: {
+        Row: {
+          created_at: string
+          id: string
+          periodo: string
+          texto: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          periodo: string
+          texto: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          periodo?: string
+          texto?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never

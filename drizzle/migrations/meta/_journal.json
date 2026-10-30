@@ -1,5 +1,13 @@
 {
   "version": "7",
   "dialect": "postgresql",
-  "entries": []
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1793393893203,
+      "tag": "0000_marketing_tables",
+      "breakpoints": true
+    }
+  ]
 }
