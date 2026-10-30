@@ -4,6 +4,7 @@ import { Sparkles } from "lucide-react";
 import { gerarResumoSemanal } from "@/lib/marketing-summary.functions";
 import { Button } from "@/components/ui/button";
 import { criarRetirada, movimentoDespesa, PRO_LABORE, type Despesa } from "@/lib/partner-withdrawals";
+import { carregarFinanceiro } from "@/lib/financial-storage";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
@@ -53,35 +54,6 @@ const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", curren
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 const hojeLocal = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const uid = () => Math.random().toString(36).slice(2, 10);
-
-function seed(): { vendas: Venda[]; despesas: Despesa[] } {
-  const prods: [string, Categoria, number, number][] = [
-    ["Venda de Dólar (USD)", "Dólar", 5.65, 5.42],
-    ["Curso Online", "Digital", 297, 25],
-    ["E-book", "Digital", 47, 3],
-    ["Fone Bluetooth", "Físico", 189, 92],
-    ["Smartwatch", "Físico", 349, 210],
-    ["Consultoria", "Serviço", 600, 120],
-  ];
-  const vendas: Venda[] = [];
-  const despesas: Despesa[] = [];
-  const now = new Date();
-  for (let m = 5; m >= 0; m--) {
-    for (const [produto, categoria, preco, custo] of prods) {
-      const qtd = categoria === "Dólar" ? 800 + Math.round(Math.random() * 1500) : 3 + Math.round(Math.random() * 25);
-      const d = new Date(now.getFullYear(), now.getMonth() - m, 1 + Math.floor(Math.random() * 27));
-      vendas.push({ id: uid(), data: d.toISOString().slice(0, 10), produto, categoria, qtd, preco, custo });
-    }
-    const base = new Date(now.getFullYear(), now.getMonth() - m, 5).toISOString().slice(0, 10);
-    despesas.push(
-      { id: uid(), data: base, descricao: "Anúncios", tipo: "Marketing", valor: 900 + Math.round(Math.random() * 800) },
-      { id: uid(), data: base, descricao: "Aluguel escritório", tipo: "Aluguel", valor: 1500 },
-      { id: uid(), data: base, descricao: "Softwares", tipo: "Ferramentas", valor: 320 },
-      { id: uid(), data: base, descricao: "Impostos (Simples)", tipo: "Impostos", valor: 700 + Math.round(Math.random() * 400) },
-    );
-  }
-  return { vendas, despesas };
-}
 
 const KEY = "painel-financeiro-v1";
 const KEY3 = "painel-marketing-v1";
@@ -169,16 +141,12 @@ function Dashboard() {
   useEffect(() => {
     const raw = localStorage.getItem(KEY2);
     if (raw) { const d = JSON.parse(raw); setEstoque(d.estoque); setReceber(d.receber.map((x: Receber & { pago?: boolean }) => ({ ...x, pagamentos: x.pagamentos ?? (x.pago ? [{ id: uid(), data: x.vencimento, valor: x.valor }] : []) }))); }
-    else setEstoque([
-      { id: uid(), produto: "Fone Bluetooth", qtd: 24, custo: 92, preco: 189 },
-      { id: uid(), produto: "Smartwatch", qtd: 3, custo: 210, preco: 349 },
-    ]);
   }, []);
   useEffect(() => { if (ready) localStorage.setItem(KEY2, JSON.stringify({ estoque, receber })); }, [estoque, receber, ready]);
 
   useEffect(() => {
     const raw = localStorage.getItem(KEY);
-    const d = raw ? JSON.parse(raw) : seed();
+    const d = carregarFinanceiro<Venda, Despesa>(raw);
     setVendas(d.vendas); setDespesas(d.despesas); setReady(true);
   }, []);
   useEffect(() => { if (ready) localStorage.setItem(KEY, JSON.stringify({ vendas, despesas })); }, [vendas, despesas, ready]);
@@ -363,7 +331,6 @@ function Dashboard() {
         </>}
         <footer className="mt-8 flex justify-between text-xs text-muted-foreground">
           <span>Dados salvos neste navegador.</span>
-          <button className="underline" onClick={() => { if (confirm("Apagar todos os dados e recomeçar com exemplos?")) { const s = seed(); setVendas(s.vendas); setDespesas(s.despesas); } }}>Restaurar exemplos</button>
         </footer>
       </div>
 
