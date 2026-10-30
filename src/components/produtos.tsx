@@ -14,8 +14,8 @@ const inp = "w-full rounded-lg border border-input bg-background px-3 py-2 text-
 const uid = () => Math.random().toString(36).slice(2, 10);
 const minimoDe = (p: Produto) => p.minimo ?? 5;
 
-export function ProdutosTab({ itens, setItens, contas, hoje, compra, onCompra }: {
-  itens: Produto[]; setItens: React.Dispatch<React.SetStateAction<Produto[]>>; contas: Conta[]; hoje: () => string; compra: string; onCompra: (d: Despesa) => void;
+export function ProdutosTab({ itens, setItens, contas, formas, hoje, compra, onCompra }: {
+  itens: Produto[]; setItens: React.Dispatch<React.SetStateAction<Produto[]>>; contas: Conta[]; formas: string[]; hoje: () => string; compra: string; onCompra: (d: Despesa) => void;
 }) {
   const [busca, setBusca] = useState("");
   const [novo, setNovo] = useState(false);
@@ -34,9 +34,9 @@ export function ProdutosTab({ itens, setItens, contas, hoje, compra, onCompra }:
   const valorCusto = useMemo(() => visiveis.reduce((s, p) => s + p.custo * p.qtd, 0), [visiveis]);
   const valorVenda = useMemo(() => visiveis.reduce((s, p) => s + p.preco * p.qtd, 0), [visiveis]);
 
-  const debitar = (conta: string, valor: number, produto: string) => {
+  const debitar = (conta: string, valor: number, produto: string, forma: string) => {
     // Paying for stock leaves the account; the cost hits profit only when sold.
-    if (conta && valor > 0) onCompra({ id: uid(), data: hoje(), descricao: `Compra de estoque · ${produto}`, tipo: compra, valor, conta });
+    if (conta && valor > 0) onCompra({ id: uid(), data: hoje(), descricao: `Compra de estoque · ${produto}`, tipo: compra, valor, conta, forma: forma || undefined });
   };
 
   function criar(e: React.FormEvent<HTMLFormElement>) {
@@ -44,7 +44,7 @@ export function ProdutosTab({ itens, setItens, contas, hoje, compra, onCompra }:
     const p: Produto = { id: uid(), produto: String(f.get("produto")), sku: String(f.get("sku") || "") || undefined, qtd: Number(f.get("qtd")) || 0, custo: Number(f.get("custo")) || 0, preco: Number(f.get("preco")) || 0, minimo: Number(f.get("minimo")) || 0 };
     setItens((s) => [...s, p]);
     if (p.qtd > 0) setMovs((m) => [{ id: uid(), data: hoje(), produtoId: p.id, produto: p.produto, qtd: p.qtd, total: p.qtd * p.custo }, ...m]);
-    debitar(String(f.get("conta") || ""), p.qtd * p.custo, p.produto);
+    debitar(String(f.get("conta") || ""), p.qtd * p.custo, p.produto, String(f.get("forma") || ""));
     setNovo(false);
   }
   function salvar(e: React.FormEvent<HTMLFormElement>) {
@@ -59,10 +59,11 @@ export function ProdutosTab({ itens, setItens, contas, hoje, compra, onCompra }:
     const novo = entradaEstoque(p, qtd, total);
     setItens((s) => s.map((x) => x.id === p.id ? { ...x, ...novo } : x));
     setMovs((m) => [{ id: uid(), data: hoje(), produtoId: p.id, produto: p.produto, qtd, total }, ...m]);
-    debitar(String(f.get("conta") || ""), total, p.produto);
+    debitar(String(f.get("conta") || ""), total, p.produto, String(f.get("forma") || ""));
     setEntrada(false); setQtdE(""); setTotalE("");
   }
-  const contaSelect = <label className="text-sm">Pago com a conta<select name="conta" defaultValue="" className={inp}><option value="">Não descontar de nenhuma conta (já pago antes)</option>{contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>;
+  const contaSelect = <><label className="text-sm">Pago com a conta<select name="conta" defaultValue="" className={inp}><option value="">Não descontar de nenhuma conta (já pago antes)</option>{contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
+    <label className="text-sm">Forma de pagamento<select name="forma" className={inp}>{formas.map((f) => <option key={f}>{f}</option>)}</select></label></>;
   const campos = (p?: Produto) => <>
     <label className="text-sm">Nome<input name="produto" required defaultValue={p?.produto} placeholder="Ex: Vela aromática" className={inp} /></label>
     <div className="grid grid-cols-2 gap-3">

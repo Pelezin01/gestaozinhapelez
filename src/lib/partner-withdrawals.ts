@@ -7,6 +7,7 @@ export type Despesa = {
   tipo: string;
   valor: number;
   conta?: string | undefined;
+  forma?: string | undefined;
 };
 
 export function criarRetirada(dados: { id: string; data: string; socio: string; valor: number; conta: string }): Despesa {
