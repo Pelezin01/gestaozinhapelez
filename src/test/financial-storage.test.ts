@@ -40,6 +40,6 @@ describe("reclassificar compras antigas", () => {
       { descricao: "Aluguel", tipo: "Aluguel", valor: 100 },
     ]);
     expect(r.map((d) => d.tipo)).toEqual([COMPRA, COMPRA, "Aluguel"]);
-    expect(r[0].valor).toBe(5637.22);
+    expect(r[0]?.valor).toBe(5637.22);
   });
 });
