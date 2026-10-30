@@ -22,6 +22,8 @@ export const Route = createFileRoute("/")({
 
 type Categoria = "Dólar" | "Físico" | "Digital" | "Serviço";
 type Venda = { id: string; data: string; produto: string; categoria: Categoria; qtd: number; preco: number; custo: number };
+type Estoque = { id: string; produto: string; qtd: number; custo: number; preco: number };
+type Receber = { id: string; cliente: string; descricao: string; valor: number; vencimento: string; pago: boolean };
 type Despesa = { id: string; data: string; descricao: string; tipo: string; valor: number };
 
 const CATS: Categoria[] = ["Dólar", "Físico", "Digital", "Serviço"];
@@ -60,6 +62,7 @@ function seed(): { vendas: Venda[]; despesas: Despesa[] } {
 }
 
 const KEY = "painel-financeiro-v1";
+const KEY2 = "painel-estoque-receber-v1";
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)", "var(--muted-foreground)", "var(--primary)"];
 const tip = { contentStyle: { background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--foreground)" }, formatter: (v: unknown) => brl(Number(v)) };
@@ -70,6 +73,18 @@ function Dashboard() {
   const [ready, setReady] = useState(false);
   const [periodo, setPeriodo] = useState("6");
   const [modal, setModal] = useState<null | "venda" | "despesa">(null);
+  const [aba, setAba] = useState<"painel" | "estoque" | "receber">("painel");
+  const [estoque, setEstoque] = useState<Estoque[]>([]);
+  const [receber, setReceber] = useState<Receber[]>([]);
+  useEffect(() => {
+    const raw = localStorage.getItem(KEY2);
+    if (raw) { const d = JSON.parse(raw); setEstoque(d.estoque); setReceber(d.receber); }
+    else setEstoque([
+      { id: uid(), produto: "Fone Bluetooth", qtd: 24, custo: 92, preco: 189 },
+      { id: uid(), produto: "Smartwatch", qtd: 3, custo: 210, preco: 349 },
+    ]);
+  }, []);
+  useEffect(() => { if (ready) localStorage.setItem(KEY2, JSON.stringify({ estoque, receber })); }, [estoque, receber, ready]);
 
   useEffect(() => {
     const raw = localStorage.getItem(KEY);
@@ -126,6 +141,16 @@ function Dashboard() {
           </div>
         </header>
 
+        <nav className="mb-6 flex gap-1 rounded-xl border border-border bg-card p-1 w-fit">
+          {([["painel", "Painel"], ["estoque", "Estoque"], ["receber", "Contas a receber"]] as const).map(([k, l]) => (
+            <button key={k} onClick={() => setAba(k)} className={`rounded-lg px-4 py-2 text-sm font-semibold ${aba === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+              {l}{k === "receber" && receber.some((x) => !x.pago) ? ` (${receber.filter((x) => !x.pago).length})` : ""}
+            </button>
+          ))}
+        </nav>
+        {aba === "estoque" && <EstoqueTab itens={estoque} setItens={setEstoque} />}
+        {aba === "receber" && <ReceberTab itens={receber} setItens={setReceber} />}
+        {aba === "painel" && <>
         <section className="grid grid-cols-2 gap-4 lg:grid-cols-5">
           <Kpi label="Receita" value={brl(receita)} icon={<TrendingUp size={18} />} tone="text-primary" />
           <Kpi label="Custo dos produtos" value={brl(cmv)} icon={<TrendingDown size={18} />} tone="text-accent" />
@@ -211,6 +236,7 @@ function Dashboard() {
           </Card>
         </section>
 
+        </>}
         <footer className="mt-8 flex justify-between text-xs text-muted-foreground">
           <span>Dados salvos neste navegador.</span>
           <button className="underline" onClick={() => { if (confirm("Apagar todos os dados e recomeçar com exemplos?")) { const s = seed(); setVendas(s.vendas); setDespesas(s.despesas); } }}>Restaurar exemplos</button>
@@ -218,12 +244,16 @@ function Dashboard() {
       </div>
 
       {modal && <Modal tipo={modal} onClose={() => setModal(null)} produtos={[...new Set(vendas.map((v) => v.produto))]}
-        onVenda={(v) => setVendas((s) => [...s, v])} onDespesa={(d) => setDespesas((s) => [...s, d])} />}
+        estoque={estoque} onVenda={(v, fiado) => {
+          setVendas((s) => [...s, v]);
+          setEstoque((s) => s.map((e) => e.produto === v.produto ? { ...e, qtd: Math.max(0, e.qtd - v.qtd) } : e));
+          if (fiado) setReceber((s) => [...s, { id: uid(), cliente: fiado.cliente, descricao: `${v.produto} ×${v.qtd}`, valor: v.qtd * v.preco, vencimento: fiado.vencimento, pago: false }]);
+        }} onDespesa={(d) => setDespesas((s) => [...s, d])} />}
     </div>
   );
 }
 
-function Kpi({ label, value, sub, icon, tone }: { label: string; value: string; sub?: string; icon: React.ReactNode; tone: string }) {
+function Kpi({ label, value, sub, icon, tone }: { label: string; value: string; sub?: string | undefined; icon: React.ReactNode; tone: string }) {
   return (
     <div className="rounded-xl border border-border bg-card p-4">
       <div className={`flex items-center justify-between text-sm text-muted-foreground`}><span>{label}</span><span className={tone}>{icon}</span></div>
@@ -251,13 +281,16 @@ function Donut({ data }: { data: { name: string; value: number }[] }) {
   );
 }
 
-function Modal({ tipo, onClose, produtos, onVenda, onDespesa }: { tipo: "venda" | "despesa"; onClose: () => void; produtos: string[]; onVenda: (v: Venda) => void; onDespesa: (d: Despesa) => void }) {
+function Modal({ tipo, onClose, produtos, estoque, onVenda, onDespesa }: { tipo: "venda" | "despesa"; onClose: () => void; produtos: string[]; estoque: Estoque[]; onVenda: (v: Venda, fiado?: { cliente: string; vencimento: string }) => void; onDespesa: (d: Despesa) => void }) {
   const hoje = new Date().toISOString().slice(0, 10);
+  const [fiado, setFiado] = useState(false);
+  const [sel, setSel] = useState<Estoque | undefined>();
   const inp = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget); const g = (k: string) => String(f.get(k) ?? "");
-    if (tipo === "venda") onVenda({ id: uid(), data: g("data"), produto: g("produto"), categoria: g("categoria") as Categoria, qtd: Number(g("qtd")), preco: Number(g("preco")), custo: Number(g("custo")) });
+    if (tipo === "venda") onVenda({ id: uid(), data: g("data"), produto: g("produto"), categoria: g("categoria") as Categoria, qtd: Number(g("qtd")), preco: Number(g("preco")), custo: Number(g("custo")) },
+      fiado ? { cliente: g("cliente"), vencimento: g("vencimento") } : undefined);
     else onDespesa({ id: uid(), data: g("data"), descricao: g("descricao"), tipo: g("tipo"), valor: Number(g("valor")) });
     onClose();
   }
@@ -267,13 +300,19 @@ function Modal({ tipo, onClose, produtos, onVenda, onDespesa }: { tipo: "venda" 
         <div className="flex items-center justify-between"><h3 className="font-display text-xl font-bold">Nova {tipo}</h3><button type="button" onClick={onClose}><X size={18} /></button></div>
         <label className="block text-sm">Data<input name="data" type="date" defaultValue={hoje} required className={inp} /></label>
         {tipo === "venda" ? (<>
-          <label className="block text-sm">Produto<input name="produto" list="prods" required className={inp} /><datalist id="prods">{produtos.map((p) => <option key={p} value={p} />)}</datalist></label>
-          <label className="block text-sm">Categoria<select name="categoria" className={inp}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></label>
+          <label className="block text-sm">Produto<input name="produto" list="prods" required className={inp} onChange={(e) => setSel(estoque.find((x) => x.produto === e.target.value))} /><datalist id="prods">{[...new Set([...estoque.map((x) => x.produto), ...produtos])].map((p) => <option key={p} value={p} />)}</datalist></label>
+          <label className="block text-sm">Categoria<select name="categoria" key={sel?.id ?? "n"} defaultValue={sel ? "Físico" : undefined} className={inp}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></label>
           <div className="grid grid-cols-3 gap-2">
             <label className="block text-sm">Qtd<input name="qtd" type="number" min="0" step="any" required className={inp} /></label>
-            <label className="block text-sm">Preço un.<input name="preco" type="number" min="0" step="any" required className={inp} /></label>
-            <label className="block text-sm">Custo un.<input name="custo" type="number" min="0" step="any" required className={inp} /></label>
+            <label className="block text-sm">Preço un.<input name="preco" key={"p" + (sel?.id ?? "")} defaultValue={sel?.preco} type="number" min="0" step="any" required className={inp} /></label>
+            <label className="block text-sm">Custo un.<input name="custo" key={"c" + (sel?.id ?? "")} defaultValue={sel?.custo} type="number" min="0" step="any" required className={inp} /></label>
           </div>
+          {sel && <p className="text-xs text-muted-foreground">Em estoque: {sel.qtd} un.</p>}
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={fiado} onChange={(e) => setFiado(e.target.checked)} />Venda no fiado (a receber)</label>
+          {fiado && <div className="grid grid-cols-2 gap-2">
+            <label className="block text-sm">Cliente<input name="cliente" required className={inp} /></label>
+            <label className="block text-sm">Vencimento<input name="vencimento" type="date" required className={inp} /></label>
+          </div>}
         </>) : (<>
           <label className="block text-sm">Descrição<input name="descricao" required className={inp} /></label>
           <label className="block text-sm">Tipo<select name="tipo" className={inp}>{TIPOS.map((c) => <option key={c}>{c}</option>)}</select></label>
@@ -281,6 +320,118 @@ function Modal({ tipo, onClose, produtos, onVenda, onDespesa }: { tipo: "venda" 
         </>)}
         <button className="w-full rounded-lg bg-primary py-2 font-semibold text-primary-foreground hover:opacity-90">Salvar</button>
       </form>
+    </div>
+  );
+}
+
+const inp2 = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
+
+function EstoqueTab({ itens, setItens }: { itens: Estoque[]; setItens: React.Dispatch<React.SetStateAction<Estoque[]>> }) {
+  const totalCusto = itens.reduce((s, i) => s + i.qtd * i.custo, 0);
+  const totalVenda = itens.reduce((s, i) => s + i.qtd * i.preco, 0);
+  const upd = (id: string, k: keyof Estoque, v: string) => setItens((s) => s.map((i) => i.id === id ? { ...i, [k]: k === "produto" ? v : Number(v) } : i));
+  function add(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); const f = new FormData(e.currentTarget);
+    setItens((s) => [...s, { id: uid(), produto: String(f.get("produto")), qtd: Number(f.get("qtd")), custo: Number(f.get("custo")), preco: Number(f.get("preco")) }]);
+    e.currentTarget.reset();
+  }
+  return (
+    <div className="space-y-6">
+      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Kpi label="Itens em estoque" value={itens.reduce((s, i) => s + i.qtd, 0).toLocaleString("pt-BR")} icon={<Wallet size={18} />} tone="text-chart-3" />
+        <Kpi label="Valor pago (custo)" value={brl(totalCusto)} icon={<TrendingDown size={18} />} tone="text-accent" />
+        <Kpi label="Valor de venda" value={brl(totalVenda)} icon={<TrendingUp size={18} />} tone="text-primary" />
+        <Kpi label="Lucro potencial" value={brl(totalVenda - totalCusto)} sub={totalVenda ? `Margem ${pct((totalVenda - totalCusto) / totalVenda)}` : undefined} icon={<Percent size={18} />} tone="text-primary" />
+      </section>
+      <Card title="Adicionar produto físico">
+        <form onSubmit={add} className="grid gap-2 md:grid-cols-5 md:items-end">
+          <label className="text-sm md:col-span-2">Produto<input name="produto" required className={inp2} /></label>
+          <label className="text-sm">Quantidade<input name="qtd" type="number" min="0" required className={inp2} /></label>
+          <label className="text-sm">Quanto pagou (un.)<input name="custo" type="number" min="0" step="any" required className={inp2} /></label>
+          <label className="text-sm">Preço de venda (un.)<input name="preco" type="number" min="0" step="any" required className={inp2} /></label>
+          <button className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground md:col-span-5">Adicionar ao estoque</button>
+        </form>
+      </Card>
+      <Card title="Estoque atual">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-muted-foreground"><tr className="border-b border-border">
+              <th className="py-2">Produto</th><th>Qtd</th><th>Pagou (un.)</th><th>Venda (un.)</th><th className="text-right">Lucro un.</th><th className="text-right">Margem</th><th className="text-right">Total em estoque</th><th></th>
+            </tr></thead>
+            <tbody>
+              {itens.map((i) => {
+                const m = i.preco ? (i.preco - i.custo) / i.preco : 0;
+                return (
+                  <tr key={i.id} className="border-b border-border/50">
+                    <td className="py-2 pr-2"><input value={i.produto} onChange={(e) => upd(i.id, "produto", e.target.value)} className={inp2} /></td>
+                    <td className="pr-2"><input type="number" value={i.qtd} onChange={(e) => upd(i.id, "qtd", e.target.value)} className={`${inp2} w-20`} />
+                      {i.qtd <= 5 && <span className="mt-1 block text-xs text-destructive">Estoque baixo</span>}</td>
+                    <td className="pr-2"><input type="number" step="any" value={i.custo} onChange={(e) => upd(i.id, "custo", e.target.value)} className={`${inp2} w-28`} /></td>
+                    <td className="pr-2"><input type="number" step="any" value={i.preco} onChange={(e) => upd(i.id, "preco", e.target.value)} className={`${inp2} w-28`} /></td>
+                    <td className="text-right font-semibold text-primary">{brl(i.preco - i.custo)}</td>
+                    <td className={`text-right ${m < 0.1 ? "text-destructive" : m < 0.4 ? "text-accent" : "text-primary"}`}>{pct(m)}</td>
+                    <td className="text-right">{brl(i.qtd * i.preco)}</td>
+                    <td className="pl-2"><button aria-label="Excluir" onClick={() => setItens((s) => s.filter((x) => x.id !== i.id))} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {!itens.length && <p className="py-6 text-center text-sm text-muted-foreground">Nenhum produto no estoque.</p>}
+        </div>
+        <p className="mt-3 text-xs text-muted-foreground">Ao lançar uma venda com o mesmo nome do produto, a quantidade é descontada automaticamente.</p>
+      </Card>
+    </div>
+  );
+}
+
+function ReceberTab({ itens, setItens }: { itens: Receber[]; setItens: React.Dispatch<React.SetStateAction<Receber[]>> }) {
+  const hoje = new Date().toISOString().slice(0, 10);
+  const abertos = itens.filter((i) => !i.pago);
+  const vencidos = abertos.filter((i) => i.vencimento < hoje);
+  function add(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); const f = new FormData(e.currentTarget);
+    setItens((s) => [...s, { id: uid(), cliente: String(f.get("cliente")), descricao: String(f.get("descricao")), valor: Number(f.get("valor")), vencimento: String(f.get("vencimento")), pago: false }]);
+    e.currentTarget.reset();
+  }
+  const lista = [...itens].sort((a, b) => Number(a.pago) - Number(b.pago) || a.vencimento.localeCompare(b.vencimento));
+  return (
+    <div className="space-y-6">
+      <section className="grid grid-cols-2 gap-4 lg:grid-cols-3">
+        <Kpi label="Total a receber" value={brl(abertos.reduce((s, i) => s + i.valor, 0))} sub={`${abertos.length} conta(s) em aberto`} icon={<Wallet size={18} />} tone="text-primary" />
+        <Kpi label="Vencidas" value={brl(vencidos.reduce((s, i) => s + i.valor, 0))} sub={`${vencidos.length} conta(s)`} icon={<TrendingDown size={18} />} tone="text-destructive" />
+        <Kpi label="Já recebido" value={brl(itens.filter((i) => i.pago).reduce((s, i) => s + i.valor, 0))} icon={<TrendingUp size={18} />} tone="text-chart-3" />
+      </section>
+      <Card title="Nova venda no fiado">
+        <form onSubmit={add} className="grid gap-2 md:grid-cols-4 md:items-end">
+          <label className="text-sm">Cliente<input name="cliente" required className={inp2} /></label>
+          <label className="text-sm">O que comprou<input name="descricao" required className={inp2} /></label>
+          <label className="text-sm">Valor (R$)<input name="valor" type="number" min="0" step="any" required className={inp2} /></label>
+          <label className="text-sm">Vencimento<input name="vencimento" type="date" required defaultValue={hoje} className={inp2} /></label>
+          <button className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground md:col-span-4">Adicionar</button>
+        </form>
+        <p className="mt-2 text-xs text-muted-foreground">Dica: ao lançar uma venda pelo botão "+ Venda" marcando "fiado", ela entra aqui automaticamente.</p>
+      </Card>
+      <Card title="Contas">
+        <ul className="divide-y divide-border">
+          {lista.map((i) => {
+            const venc = !i.pago && i.vencimento < hoje;
+            return (
+              <li key={i.id} className={`flex flex-wrap items-center justify-between gap-2 py-3 text-sm ${i.pago ? "opacity-50" : ""}`}>
+                <div><p className="font-medium">{i.cliente}</p><p className="text-xs text-muted-foreground">{i.descricao} · vence {i.vencimento.split("-").reverse().join("/")}</p></div>
+                <div className="flex items-center gap-3">
+                  {venc && <span className="rounded-full bg-destructive/20 px-2 py-0.5 text-xs text-destructive">Vencida</span>}
+                  {i.pago && <span className="rounded-full bg-primary/20 px-2 py-0.5 text-xs text-primary">Paga</span>}
+                  <span className="font-semibold">{brl(i.valor)}</span>
+                  <button onClick={() => setItens((s) => s.map((x) => x.id === i.id ? { ...x, pago: !x.pago } : x))} className="rounded-lg bg-secondary px-3 py-1 text-xs font-semibold hover:bg-muted">{i.pago ? "Desfazer" : "Marcar como paga"}</button>
+                  <button aria-label="Excluir" onClick={() => setItens((s) => s.filter((x) => x.id !== i.id))} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {!itens.length && <p className="py-6 text-center text-sm text-muted-foreground">Nenhuma conta a receber.</p>}
+      </Card>
     </div>
   );
 }
