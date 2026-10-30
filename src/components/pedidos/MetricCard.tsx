@@ -16,7 +16,7 @@ interface MetricCardProps {
 const variantStyles = {
   default: "bg-card border border-border",
   primary: "bg-primary text-primary-foreground",
-  success: "bg-accent text-accent-foreground",
+  success: "bg-primary/10 border border-primary/20",
   destructive: "bg-destructive/10 border border-destructive/20",
   warning: "bg-warning/10 border border-warning/20",
 };
