@@ -2,13 +2,14 @@ import { useState } from "react";
 import { ArrowDownRight, ArrowRightLeft, ArrowUpRight, Pencil, Search, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Despesa } from "@/lib/partner-withdrawals";
+import { comFormasUsadas } from "@/lib/payment-methods";
 
-export type TxVenda = { id: string; data: string; produto: string; categoria: string; qtd: number; preco: number; custo: number; conta?: string | undefined };
+export type TxVenda = { id: string; data: string; produto: string; categoria: string; qtd: number; preco: number; custo: number; conta?: string | undefined; forma?: string | undefined };
 export type TxTransf = { id: string; data: string; de: string; para: string; valor: number };
 type Conta = { id: string; nome: string };
 
 type Linha = {
-  id: string; data: string; descricao: string; categoria: string; conta: string; valor: number;
+  id: string; data: string; descricao: string; categoria: string; conta: string; valor: number; forma?: string | undefined;
   tipo: "receita" | "despesa" | "transferencia"; origem: "venda" | "despesa" | "transf" | "fiado" | "marketing"; qtd?: number;
 };
 
@@ -19,7 +20,7 @@ const ORIGEM: Record<Linha["origem"], string> = { venda: "Venda", despesa: "Desp
 
 export function TransacoesTab(props: {
   vendas: TxVenda[]; recebidas: TxVenda[]; vendasMkt: TxVenda[]; despesas: Despesa[]; despMkt: Despesa[]; transf: TxTransf[];
-  contas: Conta[]; contaPadrao: string; categorias: string[]; tipos: string[]; noPeriodo: (data: string) => boolean;
+  contas: Conta[]; contaPadrao: string; categorias: string[]; tipos: string[]; formas: string[]; noPeriodo: (data: string) => boolean;
   onEditVenda: (v: TxVenda) => void; onDelVenda: (id: string) => void;
   onEditDespesa: (d: Despesa) => void; onDelDespesa: (id: string) => void; onDelTransf: (id: string) => void;
 }) {
@@ -28,21 +29,26 @@ export function TransacoesTab(props: {
   const [busca, setBusca] = useState("");
   const [tipo, setTipo] = useState("all");
   const [conta, setConta] = useState("all");
+  const [forma, setForma] = useState("all");
   const [editV, setEditV] = useState<TxVenda | null>(null);
   const [editD, setEditD] = useState<Despesa | null>(null);
 
-  const v2l = (v: TxVenda, origem: Linha["origem"]): Linha => ({ id: v.id, data: v.data, descricao: v.produto, categoria: v.categoria, conta: v.conta || props.contaPadrao, valor: v.qtd * v.preco, tipo: "receita", origem, qtd: v.qtd });
-  const d2l = (d: Despesa, origem: Linha["origem"]): Linha => ({ id: d.id, data: d.data, descricao: d.descricao, categoria: d.tipo, conta: d.conta || props.contaPadrao, valor: d.valor, tipo: "despesa", origem });
+  const v2l = (v: TxVenda, origem: Linha["origem"]): Linha => ({ id: v.id, data: v.data, descricao: v.produto, categoria: v.categoria, conta: v.conta || props.contaPadrao, valor: v.qtd * v.preco, tipo: "receita", origem, qtd: v.qtd, forma: v.forma });
+  const d2l = (d: Despesa, origem: Linha["origem"]): Linha => ({ id: d.id, data: d.data, descricao: d.descricao, categoria: d.tipo, conta: d.conta || props.contaPadrao, valor: d.valor, tipo: "despesa", origem, forma: d.forma });
   const todas: Linha[] = [
     ...props.vendas.map((v) => v2l(v, "venda")), ...props.recebidas.map((v) => v2l(v, "fiado")), ...props.vendasMkt.map((v) => v2l(v, "marketing")),
     ...props.despesas.map((d) => d2l(d, "despesa")), ...props.despMkt.map((d) => d2l(d, "marketing")),
     ...props.transf.map((t): Linha => ({ id: t.id, data: t.data, descricao: `${nome(t.de)} → ${nome(t.para)}`, categoria: "Transferência", conta: t.de, valor: t.valor, tipo: "transferencia", origem: "transf" })),
   ].sort((a, b) => b.data.localeCompare(a.data));
 
+  // Methods already used by entries stay listed even if removed from the managed list.
+  const formasLista = comFormasUsadas(props.formas, todas.map((l) => l.forma));
+
   const lista = todas.filter((l) => props.noPeriodo(l.data)
     && (tipo === "all" || l.tipo === tipo)
     && (conta === "all" || l.conta === conta || (l.origem === "transf" && props.transf.find((t) => t.id === l.id)?.para === conta))
-    && (l.descricao + " " + l.categoria).toLowerCase().includes(busca.toLowerCase()));
+    && (forma === "all" || (l.forma ?? "") === forma)
+    && (l.descricao + " " + l.categoria + " " + (l.forma ?? "")).toLowerCase().includes(busca.toLowerCase()));
   const entradas = lista.filter((l) => l.tipo === "receita").reduce((s, l) => s + l.valor, 0);
   const saidas = lista.filter((l) => l.tipo === "despesa").reduce((s, l) => s + l.valor, 0);
 
@@ -74,6 +80,9 @@ export function TransacoesTab(props: {
         <select aria-label="Tipo" value={tipo} onChange={(e) => setTipo(e.target.value)} className={`${inp} sm:w-44`}>
           <option value="all">Todos os tipos</option><option value="receita">Receitas</option><option value="despesa">Despesas</option><option value="transferencia">Transferências</option>
         </select>
+        <select aria-label="Forma de pagamento" value={forma} onChange={(e) => setForma(e.target.value)} className={`${inp} sm:w-44`}>
+          <option value="all">Todas as formas</option>{formasLista.map((f) => <option key={f} value={f}>{f}</option>)}
+        </select>
         <select aria-label="Conta" value={conta} onChange={(e) => setConta(e.target.value)} className={`${inp} sm:w-44`}>
           <option value="all">Todas as contas</option>{contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
         </select>
@@ -84,11 +93,11 @@ export function TransacoesTab(props: {
           <table className="w-full text-sm">
             <thead><tr className="border-b border-border bg-muted/50 text-left text-muted-foreground">
               <th className="px-4 py-3 font-medium">Transação</th><th className="px-4 py-3 font-medium">Qtd</th><th className="px-4 py-3 font-medium">Categoria</th>
-              <th className="px-4 py-3 font-medium">Conta</th><th className="px-4 py-3 font-medium">Data</th><th className="px-4 py-3 text-right font-medium">Valor</th><th className="px-4 py-3"></th>
+              <th className="px-4 py-3 font-medium">Forma</th><th className="px-4 py-3 font-medium">Conta</th><th className="px-4 py-3 font-medium">Data</th><th className="px-4 py-3 text-right font-medium">Valor</th><th className="px-4 py-3"></th>
             </tr></thead>
             <tbody>
               {lista.length === 0 ? (
-                <tr><td colSpan={7} className="px-4 py-12 text-center text-muted-foreground">Nenhuma transação encontrada. Use "+ Venda" ou "+ Despesa" para começar.</td></tr>
+                <tr><td colSpan={8} className="px-4 py-12 text-center text-muted-foreground">Nenhuma transação encontrada. Use "+ Nova transação" para começar.</td></tr>
               ) : lista.map((l) => {
                 const Icone = l.tipo === "receita" ? ArrowUpRight : l.tipo === "despesa" ? ArrowDownRight : ArrowRightLeft;
                 const tom = l.tipo === "receita" ? "text-primary" : l.tipo === "despesa" ? "text-destructive" : "text-muted-foreground";
@@ -101,6 +110,7 @@ export function TransacoesTab(props: {
                     </div></td>
                     <td className="px-4 py-3 text-muted-foreground">{l.qtd !== undefined ? Number(l.qtd.toFixed(2)) : "—"}</td>
                     <td className="px-4 py-3 text-muted-foreground">{l.categoria}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{l.forma ?? "—"}</td>
                     <td className="px-4 py-3 text-muted-foreground">{nome(l.conta)}</td>
                     <td className="px-4 py-3 text-muted-foreground">{dataBR(l.data)}</td>
                     <td className={`px-4 py-3 text-right font-semibold ${tom}`}>{l.tipo === "receita" ? "+" : l.tipo === "despesa" ? "−" : ""}{brl(l.valor)}</td>
@@ -120,7 +130,7 @@ export function TransacoesTab(props: {
       <Dialog open={!!editV} onOpenChange={(o) => { if (!o) setEditV(null); }}>
         <DialogContent><DialogHeader><DialogTitle>Editar venda</DialogTitle></DialogHeader>
           {editV && <form key={editV.id} className="grid gap-3" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget);
-            props.onEditVenda({ ...editV, data: String(f.get("data")), produto: String(f.get("produto")), categoria: String(f.get("categoria")), qtd: Number(f.get("qtd")), preco: Number(f.get("preco")), custo: Number(f.get("custo")), conta: String(f.get("conta")) }); setEditV(null); }}>
+            props.onEditVenda({ ...editV, data: String(f.get("data")), produto: String(f.get("produto")), categoria: String(f.get("categoria")), qtd: Number(f.get("qtd")), preco: Number(f.get("preco")), custo: Number(f.get("custo")), conta: String(f.get("conta")), forma: String(f.get("forma")) }); setEditV(null); }}>
             <label className="text-sm">Produto<input name="produto" required defaultValue={editV.produto} className={inp} /></label>
             <div className="grid grid-cols-2 gap-3">
               <label className="text-sm">Data<input name="data" type="date" required defaultValue={editV.data} className={inp} /></label>
@@ -129,6 +139,7 @@ export function TransacoesTab(props: {
               <label className="text-sm">Preço un.<input name="preco" type="number" step="any" min="0" required defaultValue={editV.preco} className={inp} /></label>
               <label className="text-sm">Custo un.<input name="custo" type="number" step="any" min="0" required defaultValue={editV.custo} className={inp} /></label>
               <label className="text-sm">Conta<select name="conta" defaultValue={editV.conta || props.contaPadrao} className={inp}>{contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
+              <label className="text-sm col-span-2">Forma de pagamento<select name="forma" defaultValue={editV.forma ?? formasLista[0]} className={inp}>{comFormasUsadas(formasLista, [editV.forma]).map((f) => <option key={f}>{f}</option>)}</select></label>
             </div>
             <button className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground">Salvar alterações</button>
           </form>}
@@ -138,13 +149,14 @@ export function TransacoesTab(props: {
       <Dialog open={!!editD} onOpenChange={(o) => { if (!o) setEditD(null); }}>
         <DialogContent><DialogHeader><DialogTitle>Editar despesa</DialogTitle></DialogHeader>
           {editD && <form key={editD.id} className="grid gap-3" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget);
-            props.onEditDespesa({ ...editD, data: String(f.get("data")), descricao: String(f.get("descricao")), tipo: String(f.get("tipo")), valor: Number(f.get("valor")), conta: String(f.get("conta")) }); setEditD(null); }}>
+            props.onEditDespesa({ ...editD, data: String(f.get("data")), descricao: String(f.get("descricao")), tipo: String(f.get("tipo")), valor: Number(f.get("valor")), conta: String(f.get("conta")), forma: String(f.get("forma")) }); setEditD(null); }}>
             <label className="text-sm">Descrição<input name="descricao" required defaultValue={editD.descricao} className={inp} /></label>
             <div className="grid grid-cols-2 gap-3">
               <label className="text-sm">Data<input name="data" type="date" required defaultValue={editD.data} className={inp} /></label>
               <label className="text-sm">Tipo<select name="tipo" defaultValue={editD.tipo} className={inp}>{[...new Set([...props.tipos, editD.tipo])].map((c) => <option key={c}>{c}</option>)}</select></label>
               <label className="text-sm">Valor<input name="valor" type="number" step="any" min="0" required defaultValue={editD.valor} className={inp} /></label>
               <label className="text-sm">Conta<select name="conta" defaultValue={editD.conta || props.contaPadrao} className={inp}>{contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
+              <label className="text-sm col-span-2">Forma de pagamento<select name="forma" defaultValue={editD.forma ?? formasLista[0]} className={inp}>{comFormasUsadas(formasLista, [editD.forma]).map((f) => <option key={f}>{f}</option>)}</select></label>
             </div>
             <button className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground">Salvar alterações</button>
           </form>}
