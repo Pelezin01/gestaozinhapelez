@@ -144,7 +144,7 @@ export default function Pedidos({ products }: { products: PedidoProduto[] }) {
     updateItem(idx, {
       product_id: productId,
       product_name: p?.name ?? "",
-      unit_price: p ? String(p.cost_price || p.price || 0) : items[idx].unit_price,
+      unit_price: p ? String(p.cost_price || p.price || 0) : (items[idx]?.unit_price ?? "0"),
     });
   };
 
