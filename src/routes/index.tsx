@@ -62,7 +62,7 @@ function seed(): { vendas: Venda[]; despesas: Despesa[] } {
 const KEY = "painel-financeiro-v1";
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)", "var(--muted-foreground)", "var(--primary)"];
-const tip = { contentStyle: { background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--foreground)" }, formatter: (v: number) => brl(v) };
+const tip = { contentStyle: { background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--foreground)" }, formatter: (v: unknown) => brl(Number(v)) };
 
 function Dashboard() {
   const [vendas, setVendas] = useState<Venda[]>([]);
