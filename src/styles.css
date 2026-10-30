@@ -41,8 +41,8 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-warning: var(--warning);
-  --shadow-card: 0 1px 3px 0 hsl(220 25% 10% / 0.06);
-  --shadow-card-hover: 0 4px 12px 0 hsl(220 25% 10% / 0.1);
+  --shadow-card: 0 1px 3px 0 var(--card-shadow);
+  --shadow-card-hover: 0 4px 12px 0 var(--card-shadow-hover);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
@@ -66,6 +66,9 @@
 
 :root {
   --radius: 0.75rem;
+  color-scheme: light;
+  --card-shadow: hsl(220 25% 10% / 0.06);
+  --card-shadow-hover: hsl(220 25% 10% / 0.1);
   --background: hsl(220 20% 97%);
   --foreground: hsl(220 25% 10%);
   --card: hsl(0 0% 100%);
