@@ -114,14 +114,14 @@
   --secondary: hsl(220 14% 18%);
   --secondary-foreground: hsl(220 15% 92%);
   --muted: hsl(220 14% 17%);
-  --muted-foreground: hsl(220 10% 66%);
+  --muted-foreground: hsl(220 14% 76%);
   --accent: hsl(38 92% 55%);
   --accent-foreground: hsl(220 25% 8%);
   --warning: hsl(38 92% 55%);
   --destructive: hsl(0 72% 60%);
   --destructive-foreground: hsl(0 0% 100%);
-  --border: hsl(220 12% 21%);
-  --input: hsl(220 12% 27%);
+  --border: hsl(220 12% 24%);
+  --input: hsl(220 12% 30%);
   --ring: hsl(153 55% 45%);
   --chart-1: hsl(153 55% 50%);
   --chart-2: hsl(38 92% 58%);
