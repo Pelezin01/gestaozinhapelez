@@ -1,24 +1,286 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart,
+  ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from "recharts";
+import { TrendingUp, TrendingDown, Wallet, Percent, Plus, Trash2, X } from "lucide-react";
 
-// No head() here: the home route inherits title/description/og/twitter from
-// __root.tsx, and ships no og:image so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
-  component: Index,
+  head: () => ({
+    meta: [
+      { title: "Painel Financeiro — Gastos e Lucros" },
+      { name: "description", content: "Controle receitas, custos, despesas e margem de lucro por produto." },
+      { property: "og:title", content: "Painel Financeiro — Gastos e Lucros" },
+      { property: "og:description", content: "Controle receitas, custos, despesas e margem de lucro por produto." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+  component: Dashboard,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
+type Categoria = "Dólar" | "Físico" | "Digital" | "Serviço";
+type Venda = { id: string; data: string; produto: string; categoria: Categoria; qtd: number; preco: number; custo: number };
+type Despesa = { id: string; data: string; descricao: string; tipo: string; valor: number };
+
+const CATS: Categoria[] = ["Dólar", "Físico", "Digital", "Serviço"];
+const TIPOS = ["Marketing", "Aluguel", "Salários", "Ferramentas", "Impostos", "Frete", "Outros"];
+const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+function seed(): { vendas: Venda[]; despesas: Despesa[] } {
+  const prods: [string, Categoria, number, number][] = [
+    ["Venda de Dólar (USD)", "Dólar", 5.65, 5.42],
+    ["Curso Online", "Digital", 297, 25],
+    ["E-book", "Digital", 47, 3],
+    ["Fone Bluetooth", "Físico", 189, 92],
+    ["Smartwatch", "Físico", 349, 210],
+    ["Consultoria", "Serviço", 600, 120],
+  ];
+  const vendas: Venda[] = [];
+  const despesas: Despesa[] = [];
+  const now = new Date();
+  for (let m = 5; m >= 0; m--) {
+    for (const [produto, categoria, preco, custo] of prods) {
+      const qtd = categoria === "Dólar" ? 800 + Math.round(Math.random() * 1500) : 3 + Math.round(Math.random() * 25);
+      const d = new Date(now.getFullYear(), now.getMonth() - m, 1 + Math.floor(Math.random() * 27));
+      vendas.push({ id: uid(), data: d.toISOString().slice(0, 10), produto, categoria, qtd, preco, custo });
+    }
+    const base = new Date(now.getFullYear(), now.getMonth() - m, 5).toISOString().slice(0, 10);
+    despesas.push(
+      { id: uid(), data: base, descricao: "Anúncios", tipo: "Marketing", valor: 900 + Math.round(Math.random() * 800) },
+      { id: uid(), data: base, descricao: "Aluguel escritório", tipo: "Aluguel", valor: 1500 },
+      { id: uid(), data: base, descricao: "Softwares", tipo: "Ferramentas", valor: 320 },
+      { id: uid(), data: base, descricao: "Impostos (Simples)", tipo: "Impostos", valor: 700 + Math.round(Math.random() * 400) },
+    );
+  }
+  return { vendas, despesas };
+}
+
+const KEY = "painel-financeiro-v1";
+const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)", "var(--muted-foreground)", "var(--primary)"];
+const tip = { contentStyle: { background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--foreground)" }, formatter: (v: unknown) => brl(Number(v)) };
+
+function Dashboard() {
+  const [vendas, setVendas] = useState<Venda[]>([]);
+  const [despesas, setDespesas] = useState<Despesa[]>([]);
+  const [ready, setReady] = useState(false);
+  const [periodo, setPeriodo] = useState("6");
+  const [modal, setModal] = useState<null | "venda" | "despesa">(null);
+
+  useEffect(() => {
+    const raw = localStorage.getItem(KEY);
+    const d = raw ? JSON.parse(raw) : seed();
+    setVendas(d.vendas); setDespesas(d.despesas); setReady(true);
+  }, []);
+  useEffect(() => { if (ready) localStorage.setItem(KEY, JSON.stringify({ vendas, despesas })); }, [vendas, despesas, ready]);
+
+  const corte = useMemo(() => {
+    const n = new Date(); return new Date(n.getFullYear(), n.getMonth() - (Number(periodo) - 1), 1).toISOString().slice(0, 10);
+  }, [periodo]);
+  const V = vendas.filter((v) => v.data >= corte);
+  const D = despesas.filter((d) => d.data >= corte);
+
+  const receita = V.reduce((s, v) => s + v.qtd * v.preco, 0);
+  const cmv = V.reduce((s, v) => s + v.qtd * v.custo, 0);
+  const desp = D.reduce((s, d) => s + d.valor, 0);
+  const bruto = receita - cmv;
+  const liquido = bruto - desp;
+
+  const porMes = useMemo(() => {
+    const m = new Map<string, { mes: string; Receita: number; Gastos: number; Lucro: number }>();
+    const k = (d: string) => d.slice(0, 7);
+    for (const v of V) { const e = m.get(k(v.data)) ?? { mes: k(v.data), Receita: 0, Gastos: 0, Lucro: 0 }; e.Receita += v.qtd * v.preco; e.Gastos += v.qtd * v.custo; m.set(k(v.data), e); }
+    for (const d of D) { const e = m.get(k(d.data)) ?? { mes: k(d.data), Receita: 0, Gastos: 0, Lucro: 0 }; e.Gastos += d.valor; m.set(k(d.data), e); }
+    return [...m.values()].sort((a, b) => a.mes.localeCompare(b.mes)).map((e) => ({ ...e, Lucro: e.Receita - e.Gastos, mes: MESES[Number(e.mes.slice(5)) - 1] + "/" + e.mes.slice(2, 4) }));
+  }, [V, D]);
+
+  const produtos = useMemo(() => {
+    const m = new Map<string, { produto: string; categoria: Categoria; qtd: number; receita: number; custo: number }>();
+    for (const v of V) { const e = m.get(v.produto) ?? { produto: v.produto, categoria: v.categoria, qtd: 0, receita: 0, custo: 0 }; e.qtd += v.qtd; e.receita += v.qtd * v.preco; e.custo += v.qtd * v.custo; m.set(v.produto, e); }
+    return [...m.values()].map((p) => ({ ...p, lucro: p.receita - p.custo, margem: p.receita ? (p.receita - p.custo) / p.receita : 0 })).sort((a, b) => b.lucro - a.lucro);
+  }, [V]);
+
+  const porCat = CATS.map((c) => ({ name: c, value: produtos.filter((p) => p.categoria === c).reduce((s, p) => s + p.lucro, 0) })).filter((c) => c.value > 0);
+  const porTipo = TIPOS.map((t) => ({ name: t, value: D.filter((d) => d.tipo === t).reduce((s, d) => s + d.valor, 0) })).filter((c) => c.value > 0);
+  const recentes = [...V.map((v) => ({ id: v.id, data: v.data, nome: `${v.produto} ×${v.qtd}`, valor: v.qtd * v.preco, tipo: "venda" as const })),
+    ...D.map((d) => ({ id: d.id, data: d.data, nome: d.descricao, valor: -d.valor, tipo: "despesa" as const }))].sort((a, b) => b.data.localeCompare(a.data)).slice(0, 12);
+
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
+    <div className="min-h-screen bg-background text-foreground">
+      <div className="mx-auto max-w-7xl px-4 py-8 md:px-8">
+        <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-sm uppercase tracking-widest text-primary">Gestão financeira</p>
+            <h1 className="font-display text-4xl font-bold">Gastos & Lucros</h1>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <select value={periodo} onChange={(e) => setPeriodo(e.target.value)} className="rounded-lg border border-input bg-card px-3 py-2 text-sm">
+              <option value="1">Este mês</option><option value="3">Últimos 3 meses</option><option value="6">Últimos 6 meses</option><option value="12">Últimos 12 meses</option>
+            </select>
+            <button onClick={() => setModal("venda")} className="inline-flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"><Plus size={16} />Venda</button>
+            <button onClick={() => setModal("despesa")} className="inline-flex items-center gap-1 rounded-lg bg-secondary px-4 py-2 text-sm font-semibold hover:bg-muted"><Plus size={16} />Despesa</button>
+          </div>
+        </header>
+
+        <section className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+          <Kpi label="Receita" value={brl(receita)} icon={<TrendingUp size={18} />} tone="text-primary" />
+          <Kpi label="Custo dos produtos" value={brl(cmv)} icon={<TrendingDown size={18} />} tone="text-accent" />
+          <Kpi label="Despesas" value={brl(desp)} icon={<TrendingDown size={18} />} tone="text-destructive" />
+          <Kpi label="Lucro líquido" value={brl(liquido)} icon={<Wallet size={18} />} tone={liquido >= 0 ? "text-primary" : "text-destructive"} />
+          <Kpi label="Margem líquida" value={receita ? pct(liquido / receita) : "—"} sub={`Bruta: ${receita ? pct(bruto / receita) : "—"}`} icon={<Percent size={18} />} tone="text-chart-3" />
+        </section>
+
+        <section className="mt-6 grid gap-4 lg:grid-cols-3">
+          <Card title="Receita × Gastos × Lucro por mês" className="lg:col-span-2">
+            <ResponsiveContainer width="100%" height={280}>
+              <AreaChart data={porMes}>
+                <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
+                <XAxis dataKey="mes" stroke="var(--muted-foreground)" fontSize={12} />
+                <YAxis stroke="var(--muted-foreground)" fontSize={12} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
+                <Tooltip {...tip} />
+                <Area dataKey="Receita" stroke="var(--chart-1)" fill="var(--chart-1)" fillOpacity={0.15} />
+                <Area dataKey="Gastos" stroke="var(--chart-4)" fill="var(--chart-4)" fillOpacity={0.12} />
+                <Area dataKey="Lucro" stroke="var(--chart-2)" fill="var(--chart-2)" fillOpacity={0.15} />
+              </AreaChart>
+            </ResponsiveContainer>
+          </Card>
+          <Card title="Lucro bruto por categoria"><Donut data={porCat} /></Card>
+        </section>
+
+        <section className="mt-6">
+          <Card title="Margem de lucro por produto">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-left text-muted-foreground">
+                  <tr className="border-b border-border">
+                    <th className="py-2">Produto</th><th>Categoria</th><th className="text-right">Qtd</th><th className="text-right">Receita</th><th className="text-right">Custo</th><th className="text-right">Lucro</th><th className="w-48 pl-6">Margem</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {produtos.map((p) => (
+                    <tr key={p.produto} className="border-b border-border/50">
+                      <td className="py-3 font-medium">{p.produto}</td>
+                      <td><span className="rounded-full bg-secondary px-2 py-0.5 text-xs">{p.categoria}</span></td>
+                      <td className="text-right">{p.qtd.toLocaleString("pt-BR")}</td>
+                      <td className="text-right">{brl(p.receita)}</td>
+                      <td className="text-right text-muted-foreground">{brl(p.custo)}</td>
+                      <td className={`text-right font-semibold ${p.lucro >= 0 ? "text-primary" : "text-destructive"}`}>{brl(p.lucro)}</td>
+                      <td className="pl-6">
+                        <div className="flex items-center gap-2">
+                          <div className="h-2 flex-1 rounded-full bg-muted"><div className={`h-2 rounded-full ${p.margem < 0.1 ? "bg-destructive" : p.margem < 0.4 ? "bg-accent" : "bg-primary"}`} style={{ width: `${Math.max(0, Math.min(100, p.margem * 100))}%` }} /></div>
+                          <span className="w-12 text-right text-xs">{pct(p.margem)}</span>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-3 text-xs text-muted-foreground">Verde ≥ 40% · Amarelo 10–40% · Vermelho &lt; 10%. Venda de dólar costuma ter margem baixa e alto volume.</p>
+          </Card>
+        </section>
+
+        <section className="mt-6 grid gap-4 lg:grid-cols-3">
+          <Card title="Despesas por tipo"><Donut data={porTipo} /></Card>
+          <Card title="Lucro por produto">
+            <ResponsiveContainer width="100%" height={260}>
+              <BarChart data={produtos} layout="vertical" margin={{ left: 20 }}>
+                <XAxis type="number" hide />
+                <YAxis type="category" dataKey="produto" width={110} stroke="var(--muted-foreground)" fontSize={11} />
+                <Tooltip {...tip} cursor={{ fill: "var(--muted)" }} />
+                <Bar dataKey="lucro" fill="var(--chart-1)" radius={[0, 4, 4, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </Card>
+          <Card title="Movimentações recentes">
+            <ul className="max-h-[260px] space-y-1 overflow-y-auto pr-1">
+              {recentes.map((r) => (
+                <li key={r.id} className="group flex items-center justify-between rounded-md px-2 py-1.5 text-sm hover:bg-muted">
+                  <div><p className="font-medium">{r.nome}</p><p className="text-xs text-muted-foreground">{r.data.split("-").reverse().join("/")}</p></div>
+                  <div className="flex items-center gap-2">
+                    <span className={r.valor >= 0 ? "text-primary" : "text-destructive"}>{brl(r.valor)}</span>
+                    <button aria-label="Excluir" onClick={() => r.tipo === "venda" ? setVendas((v) => v.filter((x) => x.id !== r.id)) : setDespesas((d) => d.filter((x) => x.id !== r.id))} className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </section>
+
+        <footer className="mt-8 flex justify-between text-xs text-muted-foreground">
+          <span>Dados salvos neste navegador.</span>
+          <button className="underline" onClick={() => { if (confirm("Apagar todos os dados e recomeçar com exemplos?")) { const s = seed(); setVendas(s.vendas); setDespesas(s.despesas); } }}>Restaurar exemplos</button>
+        </footer>
+      </div>
+
+      {modal && <Modal tipo={modal} onClose={() => setModal(null)} produtos={[...new Set(vendas.map((v) => v.produto))]}
+        onVenda={(v) => setVendas((s) => [...s, v])} onDespesa={(d) => setDespesas((s) => [...s, d])} />}
+    </div>
+  );
+}
+
+function Kpi({ label, value, sub, icon, tone }: { label: string; value: string; sub?: string; icon: React.ReactNode; tone: string }) {
+  return (
+    <div className="rounded-xl border border-border bg-card p-4">
+      <div className={`flex items-center justify-between text-sm text-muted-foreground`}><span>{label}</span><span className={tone}>{icon}</span></div>
+      <p className={`font-display mt-2 text-2xl font-bold ${tone}`}>{value}</p>
+      {sub && <p className="mt-1 text-xs text-muted-foreground">{sub}</p>}
+    </div>
+  );
+}
+
+function Card({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) {
+  return <div className={`rounded-xl border border-border bg-card p-5 ${className}`}><h2 className="font-display mb-4 text-lg font-semibold">{title}</h2>{children}</div>;
+}
+
+function Donut({ data }: { data: { name: string; value: number }[] }) {
+  const total = data.reduce((s, d) => s + d.value, 0);
+  return (
+    <div>
+      <ResponsiveContainer width="100%" height={180}>
+        <PieChart><Pie data={data} dataKey="value" innerRadius={50} outerRadius={80} paddingAngle={2} stroke="none">{data.map((_, i) => <Cell key={i} fill={(COLORS[i % COLORS.length] ?? "")} />)}</Pie><Tooltip {...tip} /></PieChart>
+      </ResponsiveContainer>
+      <ul className="mt-2 space-y-1 text-sm">
+        {data.map((d, i) => <li key={d.name} className="flex justify-between"><span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ background: (COLORS[i % COLORS.length] ?? "") }} />{d.name}</span><span className="text-muted-foreground">{total ? pct(d.value / total) : "—"}</span></li>)}
+      </ul>
+    </div>
+  );
+}
+
+function Modal({ tipo, onClose, produtos, onVenda, onDespesa }: { tipo: "venda" | "despesa"; onClose: () => void; produtos: string[]; onVenda: (v: Venda) => void; onDespesa: (d: Despesa) => void }) {
+  const hoje = new Date().toISOString().slice(0, 10);
+  const inp = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
+  function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget); const g = (k: string) => String(f.get(k) ?? "");
+    if (tipo === "venda") onVenda({ id: uid(), data: g("data"), produto: g("produto"), categoria: g("categoria") as Categoria, qtd: Number(g("qtd")), preco: Number(g("preco")), custo: Number(g("custo")) });
+    else onDespesa({ id: uid(), data: g("data"), descricao: g("descricao"), tipo: g("tipo"), valor: Number(g("valor")) });
+    onClose();
+  }
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm" onClick={onClose}>
+      <form onSubmit={submit} onClick={(e) => e.stopPropagation()} className="w-full max-w-md space-y-3 rounded-xl border border-border bg-card p-6">
+        <div className="flex items-center justify-between"><h3 className="font-display text-xl font-bold">Nova {tipo}</h3><button type="button" onClick={onClose}><X size={18} /></button></div>
+        <label className="block text-sm">Data<input name="data" type="date" defaultValue={hoje} required className={inp} /></label>
+        {tipo === "venda" ? (<>
+          <label className="block text-sm">Produto<input name="produto" list="prods" required className={inp} /><datalist id="prods">{produtos.map((p) => <option key={p} value={p} />)}</datalist></label>
+          <label className="block text-sm">Categoria<select name="categoria" className={inp}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></label>
+          <div className="grid grid-cols-3 gap-2">
+            <label className="block text-sm">Qtd<input name="qtd" type="number" min="0" step="any" required className={inp} /></label>
+            <label className="block text-sm">Preço un.<input name="preco" type="number" min="0" step="any" required className={inp} /></label>
+            <label className="block text-sm">Custo un.<input name="custo" type="number" min="0" step="any" required className={inp} /></label>
+          </div>
+        </>) : (<>
+          <label className="block text-sm">Descrição<input name="descricao" required className={inp} /></label>
+          <label className="block text-sm">Tipo<select name="tipo" className={inp}>{TIPOS.map((c) => <option key={c}>{c}</option>)}</select></label>
+          <label className="block text-sm">Valor (R$)<input name="valor" type="number" min="0" step="any" required className={inp} /></label>
+        </>)}
+        <button className="w-full rounded-lg bg-primary py-2 font-semibold text-primary-foreground hover:opacity-90">Salvar</button>
+      </form>
     </div>
   );
 }
