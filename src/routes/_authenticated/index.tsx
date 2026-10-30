@@ -389,6 +389,7 @@ function Dashboard() {
         <footer className="mt-8 flex justify-between text-xs text-muted-foreground">
           <span>Dados salvos neste navegador.</span>
         </footer>
+        </div>
       </div>
 
       {modal && <Modal tipo={modal} onClose={() => setModal(null)} produtos={[...new Set(vendas.map((v) => v.produto))]}
