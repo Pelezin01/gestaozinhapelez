@@ -140,7 +140,7 @@ function Dashboard() {
   const [receber, setReceber] = useState<Receber[]>([]);
   useEffect(() => {
     const raw = localStorage.getItem(KEY2);
-    if (raw) { const d = JSON.parse(raw); const limpar = !localStorage.getItem(LIMPEZA_EXEMPLOS); if (limpar) localStorage.setItem(KEY2 + "-backup-antes-limpeza", raw); setEstoque(limpar ? limparEstoqueExemplo<Estoque>(d.estoque) : d.estoque); setReceber(d.receber.map((x: Receber & { pago?: boolean }) => ({ ...x, pagamentos: x.pagamentos ?? (x.pago ? [{ id: uid(), data: x.vencimento, valor: x.valor }] : []) }))); }
+    if (raw) { const d = JSON.parse(raw); const limpar = !localStorage.getItem(LIMPEZA_EXEMPLOS + "-estoque"); if (limpar) { localStorage.setItem(KEY2 + "-backup-antes-limpeza", raw); d.estoque = limparEstoqueExemplo<Estoque>(d.estoque); localStorage.setItem(KEY2, JSON.stringify(d)); localStorage.setItem(LIMPEZA_EXEMPLOS + "-estoque", "1"); } setEstoque(d.estoque); setReceber(d.receber.map((x: Receber & { pago?: boolean }) => ({ ...x, pagamentos: x.pagamentos ?? (x.pago ? [{ id: uid(), data: x.vencimento, valor: x.valor }] : []) }))); }
   }, []);
   useEffect(() => { if (ready) localStorage.setItem(KEY2, JSON.stringify({ estoque, receber })); }, [estoque, receber, ready]);
 
