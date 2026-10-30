@@ -4,6 +4,7 @@ import { Sparkles } from "lucide-react";
 import { gerarResumoSemanal } from "@/lib/marketing-summary.functions";
 import { Button } from "@/components/ui/button";
 import { criarRetirada, PRO_LABORE, type Despesa } from "@/lib/partner-withdrawals";
+import Pedidos from "@/components/pedidos/Pedidos";
 import { carregarFinanceiro, limparEstoqueExemplo, LIMPEZA_EXEMPLOS, COMPRA, RECLASSIFICA_COMPRAS, reclassificarCompras } from "@/lib/financial-storage";
 import { DatePeriodFilter } from "@/components/date-period-filter";
 import { intervaloPeriodo, dentroPeriodo, type Periodo, type Intervalo } from "@/lib/date-period";
@@ -78,7 +79,7 @@ function Dashboard() {
   const [periodo, setPeriodo] = useState<Periodo>("mes");
   const [personalizado, setPersonalizado] = useState<Intervalo>({ inicio: "", fim: "" });
   const [modal, setModal] = useState<null | "venda" | "despesa">(null);
-  const [aba, setAba] = useState<"painel" | "contas" | "estoque" | "receber" | "marketing" | "categorias">("painel");
+  const [aba, setAba] = useState<"painel" | "contas" | "estoque" | "receber" | "marketing" | "categorias" | "pedidos">("painel");
   const [cats, setCats] = useState<Cats>({ receitas: CATS, despesas: TIPOS });
   const [catsOk, setCatsOk] = useState(false);
   useEffect(() => { const r = localStorage.getItem(KEY5); if (r) setCats(JSON.parse(r)); setCatsOk(true); }, []);
@@ -235,7 +236,7 @@ function Dashboard() {
         </header>
 
         <nav className="mb-6 flex max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1 w-fit">
-          {([["painel", "Painel"], ["contas", "Contas"], ["estoque", "Estoque"], ["receber", "Contas a receber"], ["marketing", "Marketing digital"], ["categorias", "Categorias"]] as const).map(([k, l]) => (
+          {([["painel", "Painel"], ["contas", "Contas"], ["estoque", "Estoque"], ["receber", "Contas a receber"], ["marketing", "Marketing digital"], ["pedidos", "Pedidos"], ["categorias", "Categorias"]] as const).map(([k, l]) => (
             <button key={k} onClick={() => setAba(k)} className={`shrink-0 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold ${aba === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
               {l}{k === "receber" && futuro.length ? ` (${futuro.length})` : ""}
             </button>
@@ -247,6 +248,7 @@ function Dashboard() {
           {mktErro && <p className="mb-4 text-sm text-destructive">{mktErro}</p>}
           <MarketingTab itens={mkt} prods={mktProds} acoes={mktAcoes} />
         </>}
+        {aba === "pedidos" && <Pedidos products={estoque.map((e) => ({ id: e.id, name: e.produto, cost_price: e.custo, price: e.preco }))} />}
         {aba === "categorias" && <CategoriasTab cats={cats} setCats={setCats} />}
         {aba === "receber" && <ReceberTab itens={receber} setItens={setReceber} />}
         {aba === "painel" && <>
