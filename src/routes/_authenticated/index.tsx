@@ -517,6 +517,7 @@ function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf }: { o
           <label className="block text-sm">Categoria<select name="categoria" key={tipo + (sel ? "f" : "")} defaultValue={tipo === "receita" && sel ? "Físico" : undefined} className={inp}>{(tipo === "receita" ? cats.receitas : cats.despesas).map((c) => <option key={c}>{c}</option>)}</select></label>
           <label className="block text-sm">Conta<ContaSelect name="conta" /></label>
         </div>}
+        {tipo !== "transferencia" && <label className="block text-sm">Forma de pagamento<FormaSelect name="forma" /></label>}
         {tipo === "receita" && status === "pendente" && <div className="grid grid-cols-3 gap-2">
           <label className="block text-sm">Cliente<input name="cliente" required className={inp} /></label>
           <label className="block text-sm">Vencimento<input name="vencimento" type="date" required className={inp} /></label>
