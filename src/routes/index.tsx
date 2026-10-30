@@ -253,7 +253,7 @@ function Dashboard() {
   );
 }
 
-function Kpi({ label, value, sub, icon, tone }: { label: string; value: string; sub?: string; icon: React.ReactNode; tone: string }) {
+function Kpi({ label, value, sub, icon, tone }: { label: string; value: string; sub?: string | undefined; icon: React.ReactNode; tone: string }) {
   return (
     <div className="rounded-xl border border-border bg-card p-4">
       <div className={`flex items-center justify-between text-sm text-muted-foreground`}><span>{label}</span><span className={tone}>{icon}</span></div>
