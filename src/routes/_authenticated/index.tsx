@@ -232,7 +232,7 @@ function Dashboard() {
           ))}
         </nav>
         {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} despesas={todasD} resumo={resumoContas} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={(id) => setDespesas((s) => s.filter((d) => d.id !== id))} />}
-        {aba === "estoque" && <EstoqueTab itens={estoque} setItens={setEstoque} />}
+        {aba === "estoque" && <EstoqueTab itens={estoque} setItens={setEstoque} onCompra={(d) => setDespesas((x) => [d, ...x])} />}
         {aba === "marketing" && <>
           {mktErro && <p className="mb-4 text-sm text-destructive">{mktErro}</p>}
           <MarketingTab itens={mkt} prods={mktProds} acoes={mktAcoes} />
@@ -432,13 +432,17 @@ function Modal({ tipo, onClose, produtos, estoque, onVenda, onDespesa }: { tipo:
 
 const inp2 = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
 
-function EstoqueTab({ itens, setItens }: { itens: Estoque[]; setItens: React.Dispatch<React.SetStateAction<Estoque[]>> }) {
+function EstoqueTab({ itens, setItens, onCompra }: { itens: Estoque[]; setItens: React.Dispatch<React.SetStateAction<Estoque[]>>; onCompra: (d: Despesa) => void }) {
+  const contas = useContext(ContasCtx);
   const totalCusto = itens.reduce((s, i) => s + i.qtd * i.custo, 0);
   const totalVenda = itens.reduce((s, i) => s + i.qtd * i.preco, 0);
   const upd = (id: string, k: keyof Estoque, v: string) => setItens((s) => s.map((i) => i.id === id ? { ...i, [k]: k === "produto" ? v : Number(v) } : i));
   function add(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); const f = new FormData(e.currentTarget);
-    setItens((s) => [...s, { id: uid(), produto: String(f.get("produto")), qtd: Number(f.get("qtd")), custo: Number(f.get("custo")), preco: Number(f.get("preco")) }]);
+    const produto = String(f.get("produto")), qtd = Number(f.get("qtd")), custo = Number(f.get("custo")), conta = String(f.get("conta") ?? "");
+    setItens((s) => [...s, { id: uid(), produto, qtd, custo, preco: Number(f.get("preco")) }]);
+    // Paying for stock leaves the account; the cost hits profit only when sold.
+    if (conta && qtd * custo > 0) onCompra({ id: uid(), data: hojeLocal(), descricao: `Compra de estoque · ${produto}`, tipo: COMPRA, valor: qtd * custo, conta });
     e.currentTarget.reset();
   }
   return (
@@ -455,6 +459,7 @@ function EstoqueTab({ itens, setItens }: { itens: Estoque[]; setItens: React.Dis
           <label className="text-sm">Quantidade<input name="qtd" type="number" min="0" required className={inp2} /></label>
           <label className="text-sm">Quanto pagou (un.)<input name="custo" type="number" min="0" step="any" required className={inp2} /></label>
           <label className="text-sm">Preço de venda (un.)<input name="preco" type="number" min="0" step="any" required className={inp2} /></label>
+          <label className="text-sm md:col-span-5">Pago com a conta<select name="conta" defaultValue="" className={inp2}><option value="">Não descontar de nenhuma conta (já pago antes)</option>{contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
           <button className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground md:col-span-5">Adicionar ao estoque</button>
         </form>
       </Card>
