@@ -413,8 +413,8 @@ function Dashboard() {
         estoque={estoque} onVenda={(v, fiado) => {
           if (!fiado) setVendas((s) => [...s, v]);
           setEstoque((s) => s.map((e) => e.produto === v.produto ? { ...e, qtd: Math.max(0, e.qtd - v.qtd) } : e));
-          if (fiado) setReceber((s) => [...s, { id: uid(), cliente: fiado.cliente, descricao: `${v.produto} ×${v.qtd}`, valor: v.qtd * v.preco, vencimento: fiado.vencimento, conta: v.conta,
-            pagamentos: fiado.entrada > 0 ? [{ id: uid(), data: v.data, valor: Math.min(fiado.entrada, v.qtd * v.preco), conta: v.conta }] : [], venda: { produto: v.produto, categoria: v.categoria, qtd: v.qtd, preco: v.preco, custo: v.custo } }]);
+          if (fiado) setReceber((s) => [...s, { id: uid(), cliente: fiado.cliente, descricao: `${v.produto} ×${v.qtd}`, valor: v.qtd * v.preco, vencimento: fiado.vencimento, conta: v.conta, forma: fiado.forma,
+            pagamentos: fiado.entrada > 0 ? [{ id: uid(), data: v.data, valor: Math.min(fiado.entrada, v.qtd * v.preco), conta: v.conta, forma: fiado.forma }] : [], venda: { produto: v.produto, categoria: v.categoria, qtd: v.qtd, preco: v.preco, custo: v.custo } }]);
         }} onDespesa={(d) => setDespesas((s) => [...s, d])} onTransf={(t) => setTransf((s) => [...s, t])} />}
     </div>
     </FormasCtx.Provider></ContasCtx.Provider></CatsCtx.Provider>
@@ -449,7 +449,7 @@ function Donut({ data }: { data: { name: string; value: number }[] }) {
   );
 }
 
-function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf }: { onClose: () => void; produtos: string[]; estoque: Estoque[]; onVenda: (v: Venda, fiado?: { cliente: string; vencimento: string; entrada: number }) => void; onDespesa: (d: Despesa) => void; onTransf: (t: Transf) => void }) {
+function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf }: { onClose: () => void; produtos: string[]; estoque: Estoque[]; onVenda: (v: Venda, fiado?: { cliente: string; vencimento: string; entrada: number; forma?: string | undefined }) => void; onDespesa: (d: Despesa) => void; onTransf: (t: Transf) => void }) {
   const hoje = hojeLocal();
   const cats = useContext(CatsCtx);
   const contas = useContext(ContasCtx);
@@ -472,14 +472,14 @@ function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf }: { o
       if (g("de") === g("para")) { setErro("Escolha contas diferentes."); return; }
       onTransf({ id: uid(), data: g("data"), de: g("de"), para: g("para"), valor });
     } else if (tipo === "despesa") {
-      onDespesa({ id: uid(), data: g("data"), descricao: g("descricao"), tipo: g("categoria"), valor, conta: g("conta") });
+      onDespesa({ id: uid(), data: g("data"), descricao: g("descricao"), tipo: g("categoria"), valor, conta: g("conta"), forma: g("forma") || undefined });
     } else {
       const q = Number(qtd) || 1;
       const produto = sel?.produto || g("nome") || g("descricao") || "Receita";
       // Registered products take their unit cost from the Produtos tab.
       const custo = sel ? sel.custo : Number(g("custo") || 0);
-      onVenda({ id: uid(), data: g("data"), produto, categoria: g("categoria"), qtd: q, preco: valor / q, custo, conta: g("conta") },
-        status === "pendente" ? { cliente: g("cliente"), vencimento: g("vencimento"), entrada: Number(g("entrada") || 0) } : undefined);
+      onVenda({ id: uid(), data: g("data"), produto, categoria: g("categoria"), qtd: q, preco: valor / q, custo, conta: g("conta"), forma: g("forma") || undefined },
+        status === "pendente" ? { cliente: g("cliente"), vencimento: g("vencimento"), entrada: Number(g("entrada") || 0), forma: g("forma") || undefined } : undefined);
     }
     onClose();
   }
@@ -540,15 +540,18 @@ function ReceberTab({ itens, setItens }: { itens: Receber[]; setItens: React.Dis
     e.preventDefault(); const f = new FormData(e.currentTarget);
     const valor = Number(f.get("valor")); const entrada = Math.min(valor, Number(f.get("entrada") || 0));
     setItens((s) => [...s, { id: uid(), cliente: String(f.get("cliente")), descricao: String(f.get("descricao")), valor, vencimento: String(f.get("vencimento")),
-      conta: String(f.get("conta")), pagamentos: entrada > 0 ? [{ id: uid(), data: hoje, valor: entrada, conta: String(f.get("conta")) }] : [] }]);
+      conta: String(f.get("conta")), forma: String(f.get("forma")), pagamentos: entrada > 0 ? [{ id: uid(), data: hoje, valor: entrada, conta: String(f.get("conta")), forma: String(f.get("forma")) }] : [] }]);
     e.currentTarget.reset();
   }
   const contas = useContext(ContasCtx);
+  const formas = useContext(FormasCtx);
   const [contaPg, setContaPg] = useState<Record<string, string>>({});
+  const [formaPg, setFormaPg] = useState<Record<string, string>>({});
   const contaDe = (r: Receber) => contaPg[r.id] ?? r.conta ?? contas[0]?.id ?? "";
+  const formaDe = (r: Receber) => formaPg[r.id] ?? r.forma ?? formas[0] ?? "";
   const pagar = (r: Receber, valor: number) => {
     const v = Math.min(valor, restaDe(r)); if (!(v > 0)) return;
-    setItens((s) => s.map((x) => x.id === r.id ? { ...x, pagamentos: [...x.pagamentos, { id: uid(), data: hoje, valor: v, conta: contaDe(r) }] } : x));
+    setItens((s) => s.map((x) => x.id === r.id ? { ...x, pagamentos: [...x.pagamentos, { id: uid(), data: hoje, valor: v, conta: contaDe(r), forma: formaDe(r) }] } : x));
     setValores((s) => ({ ...s, [r.id]: "" }));
   };
   const lista = [...itens].sort((a, b) => Number(restaDe(a) === 0) - Number(restaDe(b) === 0) || a.vencimento.localeCompare(b.vencimento));
@@ -567,6 +570,7 @@ function ReceberTab({ itens, setItens }: { itens: Receber[]; setItens: React.Dis
           <label className="text-sm">Já pagou (R$)<input name="entrada" type="number" min="0" step="any" defaultValue={0} className={inp2} /></label>
           <label className="text-sm">Vencimento<input name="vencimento" type="date" required defaultValue={hoje} className={inp2} /></label>
           <label className="text-sm">Recebe na conta<ContaSelect name="conta" /></label>
+          <label className="text-sm">Forma de pagamento<FormaSelect name="forma" /></label>
           <button className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground md:col-span-6">Adicionar</button>
         </form>
         <p className="mt-2 text-xs text-muted-foreground">Só o valor efetivamente pago entra no painel, na data em que foi recebido.</p>
@@ -591,12 +595,13 @@ function ReceberTab({ itens, setItens }: { itens: Receber[]; setItens: React.Dis
                   <span>Total {brl(i.valor)} · <span className="text-primary">Pago {brl(pago)}</span> · <span className="text-accent">Resta {brl(resta)}</span></span>
                   {!quitada && <div className="flex items-center gap-2">
                     <ContaSelect value={contaDe(i)} onChange={(v) => setContaPg((s) => ({ ...s, [i.id]: v }))} className="rounded-lg border border-input bg-background px-2 py-1" />
+                    <FormaSelect value={formaDe(i)} onChange={(v) => setFormaPg((s) => ({ ...s, [i.id]: v }))} className="rounded-lg border border-input bg-background px-2 py-1" />
                     <input type="number" min="0" step="any" placeholder="Valor recebido" value={valores[i.id] ?? ""} onChange={(e) => setValores((s) => ({ ...s, [i.id]: e.target.value }))} className="w-32 rounded-lg border border-input bg-background px-2 py-1" />
                     <button onClick={() => pagar(i, Number(valores[i.id]))} className="rounded-lg bg-secondary px-3 py-1 font-semibold hover:bg-muted">Registrar pagamento</button>
                     <button onClick={() => pagar(i, resta)} className="rounded-lg bg-primary px-3 py-1 font-semibold text-primary-foreground">Quitar</button>
                   </div>}
                 </div>
-                {i.pagamentos.length > 0 && <p className="text-xs text-muted-foreground">Pagamentos: {i.pagamentos.map((p) => `${p.data.split("-").reverse().join("/")} ${brl(p.valor)}`).join(" · ")}</p>}
+                {i.pagamentos.length > 0 && <p className="text-xs text-muted-foreground">Pagamentos: {i.pagamentos.map((p) => `${p.data.split("-").reverse().join("/")} ${brl(p.valor)}${p.forma ? ` (${p.forma})` : ""}`).join(" · ")}</p>}
               </li>
             );
           })}
@@ -837,7 +842,7 @@ function ContasTab({ contas, setContas, transf, setTransf, despesas, resumo, onR
   );
 }
 
-function CategoriasTab({ cats, setCats }: { cats: Cats; setCats: React.Dispatch<React.SetStateAction<Cats>> }) {
+function CategoriasTab({ cats, setCats, formas, setFormas }: { cats: Cats; setCats: React.Dispatch<React.SetStateAction<Cats>>; formas: string[]; setFormas: React.Dispatch<React.SetStateAction<string[]>> }) {
   const inp = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
   const bloco = (k: keyof Cats, titulo: string, fixas: string[]) => (
     <Card title={titulo}>
@@ -858,8 +863,23 @@ function CategoriasTab({ cats, setCats }: { cats: Cats; setCats: React.Dispatch<
   );
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">Excluir uma categoria só a tira das opções novas; lançamentos antigos continuam com ela.</p>
+      <p className="text-sm text-muted-foreground">Excluir uma categoria ou forma só a tira das opções novas; lançamentos antigos continuam com ela.</p>
       <div className="grid gap-6 md:grid-cols-2">{bloco("receitas", "Receitas", CATS_FIXAS)}{bloco("despesas", "Despesas", TIPOS_FIXOS)}</div>
+      <Card title="Formas de pagamento">
+        <form className="mb-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); const f = e.currentTarget; const n = String(new FormData(f).get("nome") ?? "").trim(); if (n && !formas.some((c) => c.toLowerCase() === n.toLowerCase())) setFormas((s) => [...s, n]); f.reset(); }}>
+          <input name="nome" required placeholder="Nova forma de pagamento" aria-label="Nova forma de pagamento" className={inp} />
+          <button className="shrink-0 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Adicionar</button>
+        </form>
+        <ul className="divide-y divide-border">
+          {formas.map((f) => (
+            <li key={f} className="flex items-center justify-between py-2 text-sm">
+              <span>{f}</span>
+              {formas.length === 1 ? <span className="text-xs text-muted-foreground">última forma</span> :
+                <button aria-label={`Excluir ${f}`} onClick={() => setFormas((s) => s.filter((x) => x !== f))} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>}
+            </li>
+          ))}
+        </ul>
+      </Card>
     </div>
   );
 }
