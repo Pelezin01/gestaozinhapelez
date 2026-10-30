@@ -31,3 +31,15 @@ describe("Dados financeiros sem exemplos", () => {
     expect(limparEstoqueExemplo([{ produto: "Fone Bluetooth", custo: 92, preco: 189 }, { produto: "Smartwatch", custo: 210, preco: 349 }, real])).toEqual([real]);
   });
 });
+import { COMPRA, reclassificarCompras } from "@/lib/financial-storage";
+describe("reclassificar compras antigas", () => {
+  it("marca compra de dólar e devolução como compra e preserva o resto", () => {
+    const r = reclassificarCompras([
+      { descricao: "Compra de dólar", tipo: "Outros", valor: 5637.22 },
+      { descricao: "Devolucao skim", tipo: "Outros", valor: 515 },
+      { descricao: "Aluguel", tipo: "Aluguel", valor: 100 },
+    ]);
+    expect(r.map((d) => d.tipo)).toEqual([COMPRA, COMPRA, "Aluguel"]);
+    expect(r[0].valor).toBe(5637.22);
+  });
+});

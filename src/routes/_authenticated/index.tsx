@@ -4,7 +4,7 @@ import { Sparkles } from "lucide-react";
 import { gerarResumoSemanal } from "@/lib/marketing-summary.functions";
 import { Button } from "@/components/ui/button";
 import { criarRetirada, PRO_LABORE, type Despesa } from "@/lib/partner-withdrawals";
-import { carregarFinanceiro, limparEstoqueExemplo, LIMPEZA_EXEMPLOS } from "@/lib/financial-storage";
+import { carregarFinanceiro, limparEstoqueExemplo, LIMPEZA_EXEMPLOS, COMPRA, RECLASSIFICA_COMPRAS, reclassificarCompras } from "@/lib/financial-storage";
 import { DatePeriodFilter } from "@/components/date-period-filter";
 import { intervaloPeriodo, dentroPeriodo, type Periodo, type Intervalo } from "@/lib/date-period";
 import { contaDaLista, movimentosDeContas, resumoDeContas, saldoTotal, type ResumoConta } from "@/lib/account-balances";
@@ -52,7 +52,6 @@ const pagoDe = (r: Receber) => r.pagamentos.reduce((s, p) => s + p.valor, 0);
 const restaDe = (r: Receber) => Math.max(0, r.valor - pagoDe(r));
 
 const CATS: Categoria[] = ["Dólar", "Físico", "Digital", "Serviço", "Marketing Digital"];
-const COMPRA = "Compra de mercadoria (estoque/dólar)";
 const TIPOS = [COMPRA, "Anúncios (MKT)", "Operação (MKT)", "Marketing", "Aluguel", "Salários", PRO_LABORE, "Ferramentas", "Impostos", "Frete", "Outros"];
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
@@ -155,6 +154,7 @@ function Dashboard() {
     if (limpar && raw) localStorage.setItem(KEY + "-backup-antes-limpeza", raw);
     const d = carregarFinanceiro<Venda, Despesa>(raw, limpar);
     if (limpar) { localStorage.setItem(KEY, JSON.stringify(d)); localStorage.setItem(LIMPEZA_EXEMPLOS, "1"); }
+    if (!localStorage.getItem(RECLASSIFICA_COMPRAS)) { const atual = localStorage.getItem(KEY); if (atual) localStorage.setItem(KEY + "-backup-antes-compras", atual); d.despesas = reclassificarCompras(d.despesas); localStorage.setItem(KEY, JSON.stringify(d)); localStorage.setItem(RECLASSIFICA_COMPRAS, "1"); }
     setVendas(d.vendas); setDespesas(d.despesas); setReady(true);
   }, []);
   useEffect(() => { if (ready) localStorage.setItem(KEY, JSON.stringify({ vendas, despesas })); }, [vendas, despesas, ready]);
