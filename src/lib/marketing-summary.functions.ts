@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 export type ResumoInput = {
   periodo: string;
@@ -16,6 +17,7 @@ const INSTRUCTIONS = `Você é um analista financeiro de uma empresa de marketin
 Use apenas os dados fornecidos, valores em R$. Não invente números.`;
 
 export const gerarResumoSemanal = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((d: ResumoInput) => {
     if (!d || !Array.isArray(d.dias) || d.dias.length > 500) throw new Error("Dados inválidos");
     return d;

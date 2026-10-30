@@ -2,6 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Sparkles } from "lucide-react";
 import { gerarResumoSemanal } from "@/lib/marketing-summary.functions";
+import { supabase } from "@/integrations/supabase/client";
+import { Link } from "@tanstack/react-router";
+import type { User } from "@supabase/supabase-js";
 import { useEffect, useMemo, useState } from "react";
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart,
@@ -86,8 +89,60 @@ function Dashboard() {
   const [aba, setAba] = useState<"painel" | "estoque" | "receber" | "marketing">("painel");
   const [mkt, setMkt] = useState<Mkt[]>([]);
   const [mktProds, setMktProds] = useState<string[]>([]);
-  useEffect(() => { const raw = localStorage.getItem(KEY3); if (raw) { const d = JSON.parse(raw); setMkt(d.mkt); setMktProds(d.prods); } }, []);
-  useEffect(() => { if (ready) localStorage.setItem(KEY3, JSON.stringify({ mkt, prods: mktProds })); }, [mkt, mktProds, ready]);
+  const [user, setUser] = useState<User | null>(null);
+  const [mktErro, setMktErro] = useState("");
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => setUser(data.user));
+    const { data } = supabase.auth.onAuthStateChange((ev, sess) => { if (ev === "SIGNED_IN" || ev === "SIGNED_OUT" || ev === "USER_UPDATED" || ev === "INITIAL_SESSION") setUser(sess?.user ?? null); });
+    return () => data.subscription.unsubscribe();
+  }, []);
+  useEffect(() => {
+    if (!user) { setMkt([]); setMktProds([]); return; }
+    (async () => {
+      const load = async () => {
+        const [p, l] = await Promise.all([
+          supabase.from("mkt_produtos").select("nome").order("created_at"),
+          supabase.from("mkt_lancamentos").select("*").order("data", { ascending: false }).range(0, 4999),
+        ]);
+        if (p.error || l.error) { setMktErro("Não foi possível carregar os dados de marketing."); return null; }
+        return { prods: p.data.map((x) => x.nome), lanc: l.data.map((x): Mkt => ({ id: x.id, data: x.data, produto: x.produto, faturamento: Number(x.faturamento), anuncios: Number(x.anuncios), operacao: Number(x.operacao), obs: x.obs })) };
+      };
+      let d = await load(); if (!d) return;
+      // Import data saved in this browser before online sync existed (once, only into an empty account).
+      const raw = localStorage.getItem(KEY3);
+      if (raw && !d.prods.length && !d.lanc.length) {
+        const old = JSON.parse(raw) as { mkt: Mkt[]; prods: string[] };
+        const prods = [...new Set([...(old.prods ?? []), ...(old.mkt ?? []).map((m) => m.produto)])];
+        if (prods.length) await supabase.from("mkt_produtos").insert(prods.map((nome) => ({ nome })));
+        if (old.mkt?.length) await supabase.from("mkt_lancamentos").insert(old.mkt.map(({ id: _id, ...m }) => m));
+        d = await load(); if (!d) return;
+      }
+      if (raw) localStorage.removeItem(KEY3);
+      setMktProds(d.prods); setMkt(d.lanc);
+    })();
+  }, [user]);
+  const mktAcoes = {
+    addLanc: async (m: Omit<Mkt, "id">) => {
+      const { data, error } = await supabase.from("mkt_lancamentos").insert(m).select("id").single();
+      if (error) { setMktErro("Não foi possível salvar o lançamento."); return; }
+      setMkt((s) => [{ ...m, id: data.id }, ...s]);
+    },
+    delLanc: async (id: string) => {
+      const { error } = await supabase.from("mkt_lancamentos").delete().eq("id", id);
+      if (error) { setMktErro("Não foi possível excluir."); return; }
+      setMkt((s) => s.filter((x) => x.id !== id));
+    },
+    addProd: async (nome: string) => {
+      const { error } = await supabase.from("mkt_produtos").insert({ nome });
+      if (error) { setMktErro("Não foi possível salvar o produto."); return; }
+      setMktProds((s) => [...s, nome]);
+    },
+    delProd: async (nome: string) => {
+      const { error } = await supabase.from("mkt_produtos").delete().eq("nome", nome);
+      if (error) { setMktErro("Não foi possível remover."); return; }
+      setMktProds((s) => s.filter((x) => x !== nome));
+    },
+  };
   const [estoque, setEstoque] = useState<Estoque[]>([]);
   const [receber, setReceber] = useState<Receber[]>([]);
   useEffect(() => {
@@ -175,7 +230,20 @@ function Dashboard() {
           ))}
         </nav>
         {aba === "estoque" && <EstoqueTab itens={estoque} setItens={setEstoque} />}
-        {aba === "marketing" && <MarketingTab itens={mkt} setItens={setMkt} prods={mktProds} setProds={setMktProds} />}
+        {aba === "marketing" && (user ? <>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>Salvo online como {user.email}</span>
+            <button onClick={() => supabase.auth.signOut()} className="underline">Sair</button>
+          </div>
+          {mktErro && <p className="mb-4 text-sm text-destructive">{mktErro}</p>}
+          <MarketingTab itens={mkt} prods={mktProds} acoes={mktAcoes} />
+        </> : (
+          <div className="rounded-xl border border-border bg-card p-8 text-center">
+            <h2 className="font-display text-xl font-semibold">Entre para usar o Marketing digital</h2>
+            <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">Seus produtos, lançamentos e resumos ficam salvos online e você acessa de qualquer dispositivo. Os dados já salvos neste navegador são enviados para sua conta no primeiro acesso.</p>
+            <Link to="/auth" className="mt-4 inline-block rounded-lg bg-primary px-5 py-2 font-semibold text-primary-foreground">Entrar ou criar conta</Link>
+          </div>
+        ))}
         {aba === "receber" && <ReceberTab itens={receber} setItens={setReceber} />}
         {aba === "painel" && <>
         <section className="grid grid-cols-2 gap-4 lg:grid-cols-5">
@@ -497,7 +565,8 @@ function ReceberTab({ itens, setItens }: { itens: Receber[]; setItens: React.Dis
   );
 }
 
-function MarketingTab({ itens, setItens, prods, setProds }: { itens: Mkt[]; setItens: React.Dispatch<React.SetStateAction<Mkt[]>>; prods: string[]; setProds: React.Dispatch<React.SetStateAction<string[]>> }) {
+type MktAcoes = { addLanc: (m: Omit<Mkt, "id">) => Promise<void>; delLanc: (id: string) => Promise<void>; addProd: (n: string) => Promise<void>; delProd: (n: string) => Promise<void> };
+function MarketingTab({ itens, prods, acoes }: { itens: Mkt[]; prods: string[]; acoes: MktAcoes }) {
   const hoje = hojeLocal();
   const [mes, setMes] = useState(hoje.slice(0, 7));
   const [novoProd, setNovoProd] = useState("");
@@ -511,7 +580,7 @@ function MarketingTab({ itens, setItens, prods, setProds }: { itens: Mkt[]; setI
   });
   function add(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); const f = new FormData(e.currentTarget); const n = (k: string) => Number(f.get(k) || 0);
-    setItens((s) => [...s, { id: uid(), data: String(f.get("data")), produto: String(f.get("produto")), faturamento: n("faturamento"), anuncios: n("anuncios"), operacao: n("operacao"), obs: String(f.get("obs") ?? "") }]);
+    void acoes.addLanc({ data: String(f.get("data")), produto: String(f.get("produto")), faturamento: n("faturamento"), anuncios: n("anuncios"), operacao: n("operacao"), obs: String(f.get("obs") ?? "") });
     const form = e.currentTarget; ["faturamento", "anuncios", "operacao", "obs"].forEach((k) => { (form.elements.namedItem(k) as HTMLInputElement).value = ""; });
   }
   const tone = (v: number) => (v >= 0 ? "text-primary" : "text-destructive");
@@ -528,12 +597,12 @@ function MarketingTab({ itens, setItens, prods, setProds }: { itens: Mkt[]; setI
       <ResumoIA itens={itens} />
       <div className="grid gap-4 lg:grid-cols-3">
         <Card title="Produtos">
-          <form onSubmit={(e) => { e.preventDefault(); const v = novoProd.trim(); if (v && !prods.includes(v)) setProds((s) => [...s, v]); setNovoProd(""); }} className="flex gap-2">
+          <form onSubmit={(e) => { e.preventDefault(); const v = novoProd.trim(); if (v && !prods.includes(v)) void acoes.addProd(v); setNovoProd(""); }} className="flex gap-2">
             <input value={novoProd} onChange={(e) => setNovoProd(e.target.value)} placeholder="Nome do produto" className={inp2} />
             <button className="rounded-lg bg-primary px-3 font-semibold text-primary-foreground"><Plus size={16} /></button>
           </form>
           <ul className="mt-3 space-y-1 text-sm">
-            {prods.map((p) => <li key={p} className="flex items-center justify-between rounded-md px-2 py-1 hover:bg-muted">{p}<button aria-label="Remover" onClick={() => setProds((s) => s.filter((x) => x !== p))} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button></li>)}
+            {prods.map((p) => <li key={p} className="flex items-center justify-between rounded-md px-2 py-1 hover:bg-muted">{p}<button aria-label="Remover" onClick={() => void acoes.delProd(p)} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button></li>)}
             {!prods.length && <li className="text-muted-foreground">Cadastre os produtos que você anuncia.</li>}
           </ul>
         </Card>
@@ -563,7 +632,7 @@ function MarketingTab({ itens, setItens, prods, setProds }: { itens: Mkt[]; setI
           <tbody>{doMes.map((i) => { const l = i.faturamento - i.anuncios - i.operacao; return (
             <tr key={i.id} className="border-b border-border/50"><td className="py-2">{i.data.split("-").reverse().join("/")}</td><td>{i.produto}{i.obs && <span className="block text-xs text-muted-foreground">{i.obs}</span>}</td><td className="text-right">{brl(i.faturamento)}</td><td className="text-right text-muted-foreground">{brl(i.anuncios)}</td><td className="text-right text-muted-foreground">{brl(i.operacao)}</td>
               <td className={`text-right font-semibold ${tone(l)}`}>{l >= 0 ? "Lucro " : "Prejuízo "}{brl(Math.abs(l))}</td>
-              <td className="pl-2"><button aria-label="Excluir" onClick={() => setItens((s) => s.filter((x) => x.id !== i.id))} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button></td></tr>); })}</tbody>
+              <td className="pl-2"><button aria-label="Excluir" onClick={() => void acoes.delLanc(i.id)} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button></td></tr>); })}</tbody>
         </table>{!doMes.length && <p className="py-6 text-center text-sm text-muted-foreground">Nenhum lançamento neste mês.</p>}</div>
       </Card>
     </div>
@@ -579,7 +648,7 @@ function ResumoIA({ itens }: { itens: Mkt[] }) {
   const [quando, setQuando] = useState("");
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(false);
-  useEffect(() => { const r = localStorage.getItem("painel-resumo-ia"); if (r) { const d = JSON.parse(r); setTexto(d.texto); setQuando(d.quando); } }, []);
+  useEffect(() => { supabase.from("mkt_resumos").select("texto, created_at").order("created_at", { ascending: false }).limit(1).then(({ data }) => { const d = data?.[0]; if (d) { setTexto(d.texto); setQuando(new Date(d.created_at).toLocaleString("pt-BR")); } }); }, []);
   const hoje = hojeLocal(), ini = diaMenos(hoje, 6), iniAnt = diaMenos(hoje, 13);
   const semana = itens.filter((i) => i.data >= ini && i.data <= hoje);
   const anterior = itens.filter((i) => i.data >= iniAnt && i.data < ini);
@@ -594,7 +663,7 @@ function ResumoIA({ itens }: { itens: Mkt[] }) {
         semanaAnterior: somaDia(anterior),
       } });
       if (r.erro) setErro(r.erro);
-      else { const q = new Date().toLocaleString("pt-BR"); setTexto(r.texto); setQuando(q); localStorage.setItem("painel-resumo-ia", JSON.stringify({ texto: r.texto, quando: q })); }
+      else { const q = new Date().toLocaleString("pt-BR"); setTexto(r.texto); setQuando(q); await supabase.from("mkt_resumos").insert({ periodo: `${ini} a ${hoje}`, texto: r.texto }); }
     } catch { setErro("Não foi possível gerar o resumo agora."); }
     setCarregando(false);
   }
