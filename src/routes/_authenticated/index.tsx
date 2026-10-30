@@ -228,7 +228,7 @@ function Dashboard() {
             </button>
           ))}
         </nav>
-        {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} vendas={todasV} despesas={todasD} receber={receber} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={(id) => setDespesas((s) => s.filter((d) => d.id !== id))} />}
+        {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} despesas={todasD} resumo={resumoContas} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={(id) => setDespesas((s) => s.filter((d) => d.id !== id))} />}
         {aba === "estoque" && <EstoqueTab itens={estoque} setItens={setEstoque} />}
         {aba === "marketing" && <>
           {mktErro && <p className="mb-4 text-sm text-destructive">{mktErro}</p>}
@@ -690,24 +690,12 @@ function ResumoIA({ itens }: { itens: Mkt[] }) {
   );
 }
 
-function ContasTab({ contas, setContas, transf, setTransf, vendas, despesas, receber, onRetirada, onExcluirRetirada }: { contas: Conta[]; setContas: React.Dispatch<React.SetStateAction<Conta[]>>; transf: Transf[]; setTransf: React.Dispatch<React.SetStateAction<Transf[]>>; vendas: Venda[]; despesas: Despesa[]; receber: Receber[]; onRetirada: (d: Despesa) => void; onExcluirRetirada: (id: string) => void }) {
+function ContasTab({ contas, setContas, transf, setTransf, despesas, resumo, onRetirada, onExcluirRetirada }: { contas: Conta[]; setContas: React.Dispatch<React.SetStateAction<Conta[]>>; transf: Transf[]; setTransf: React.Dispatch<React.SetStateAction<Transf[]>>; despesas: Despesa[]; resumo: ResumoConta[]; onRetirada: (d: Despesa) => void; onExcluirRetirada: (id: string) => void }) {
   const hoje = hojeLocal();
   const [aberta, setAberta] = useState<string | null>(null);
   const [erroRetirada, setErroRetirada] = useState("");
   const retiradas = despesas.filter((d) => d.tipo === PRO_LABORE).sort((a, b) => b.data.localeCompare(a.data));
-  const padrao = contas[0]?.id ?? "";
-  const de = (c?: string) => (c && contas.some((x) => x.id === c) ? c : padrao); // untagged/old entries fall into the first account
-  const movs = [
-    ...vendas.map((v) => ({ id: "v" + v.id, conta: de(v.conta), data: v.data, nome: v.produto, valor: v.qtd * v.preco })),
-    ...despesas.map((d) => movimentoDespesa(d, de(d.conta))),
-    ...transf.flatMap((t) => [{ id: t.id + "s", conta: t.de, data: t.data, nome: "Transferência enviada", valor: -t.valor }, { id: t.id + "e", conta: t.para, data: t.data, nome: "Transferência recebida", valor: t.valor }]),
-  ].sort((a, b) => b.data.localeCompare(a.data));
-  const resumo = contas.map((c) => {
-    const m = movs.filter((x) => x.conta === c.id);
-    const entrou = m.filter((x) => x.valor > 0).reduce((s, x) => s + x.valor, 0), saiu = -m.filter((x) => x.valor < 0).reduce((s, x) => s + x.valor, 0);
-    const pend = receber.filter((r) => restaDe(r) > 0 && de(r.conta) === c.id);
-    return { c, m, entrou, saiu, saldo: c.inicial + entrou - saiu, pend: pend.reduce((s, r) => s + restaDe(r), 0), nPend: pend.length };
-  });
+  const de = (c?: string) => contaDaLista(contas, c); // untagged/old entries fall into the first account
   function addConta(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); const f = new FormData(e.currentTarget);
     setContas((s) => [...s, { id: uid(), nome: String(f.get("nome")), tipo: String(f.get("tipo")), inicial: Number(f.get("inicial") || 0) }]); e.currentTarget.reset();
@@ -739,10 +727,10 @@ function ContasTab({ contas, setContas, transf, setTransf, vendas, despesas, rec
     <div className="space-y-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-display text-2xl font-bold">Contas financeiras</h2>
-        <p className="text-sm text-muted-foreground">Saldo consolidado: <span className="font-semibold text-foreground">{brl(resumo.reduce((s, r) => s + r.saldo, 0))}</span></p>
+        <p className="text-sm text-muted-foreground">Saldo consolidado: <span className="font-semibold text-foreground">{brl(saldoTotal(resumo))}</span></p>
       </div>
       <section className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {resumo.map(({ c, m, entrou, saiu, saldo, pend, nPend }) => (
+        {resumo.map(({ conta: c, movimentos: m, entrou, saiu, saldo, pendente: pend, nPendentes: nPend }) => (
           <div key={c.id} className="rounded-xl border border-border bg-card p-5">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3"><span className="rounded-lg bg-primary/10 p-2 text-primary"><Wallet size={18} /></span><div><p className="font-semibold">{c.nome}</p><p className="text-xs text-muted-foreground">{c.tipo}</p></div></div>
