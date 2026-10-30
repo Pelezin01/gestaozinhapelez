@@ -2,6 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Sparkles } from "lucide-react";
 import { gerarResumoSemanal } from "@/lib/marketing-summary.functions";
+import { Button } from "@/components/ui/button";
+import { criarRetirada, movimentoDespesa, PRO_LABORE, type Despesa } from "@/lib/partner-withdrawals";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
@@ -44,10 +46,9 @@ type Receber = { id: string; cliente: string; descricao: string; valor: number; 
   venda?: { produto: string; categoria: Categoria; qtd: number; preco: number; custo: number } };
 const pagoDe = (r: Receber) => r.pagamentos.reduce((s, p) => s + p.valor, 0);
 const restaDe = (r: Receber) => Math.max(0, r.valor - pagoDe(r));
-type Despesa = { id: string; data: string; descricao: string; tipo: string; valor: number; conta?: string | undefined };
 
 const CATS: Categoria[] = ["Dólar", "Físico", "Digital", "Serviço", "Marketing Digital"];
-const TIPOS = ["Anúncios (MKT)", "Operação (MKT)", "Marketing", "Aluguel", "Salários", "Ferramentas", "Impostos", "Frete", "Outros"];
+const TIPOS = ["Anúncios (MKT)", "Operação (MKT)", "Marketing", "Aluguel", "Salários", PRO_LABORE, "Ferramentas", "Impostos", "Frete", "Outros"];
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 const hojeLocal = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
@@ -254,7 +255,7 @@ function Dashboard() {
             </button>
           ))}
         </nav>
-        {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} vendas={todasV} despesas={todasD} receber={receber} />}
+        {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} vendas={todasV} despesas={todasD} receber={receber} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={(id) => setDespesas((s) => s.filter((d) => d.id !== id))} />}
         {aba === "estoque" && <EstoqueTab itens={estoque} setItens={setEstoque} />}
         {aba === "marketing" && <>
           {mktErro && <p className="mb-4 text-sm text-destructive">{mktErro}</p>}
@@ -716,14 +717,16 @@ function ResumoIA({ itens }: { itens: Mkt[] }) {
   );
 }
 
-function ContasTab({ contas, setContas, transf, setTransf, vendas, despesas, receber }: { contas: Conta[]; setContas: React.Dispatch<React.SetStateAction<Conta[]>>; transf: Transf[]; setTransf: React.Dispatch<React.SetStateAction<Transf[]>>; vendas: Venda[]; despesas: Despesa[]; receber: Receber[] }) {
+function ContasTab({ contas, setContas, transf, setTransf, vendas, despesas, receber, onRetirada, onExcluirRetirada }: { contas: Conta[]; setContas: React.Dispatch<React.SetStateAction<Conta[]>>; transf: Transf[]; setTransf: React.Dispatch<React.SetStateAction<Transf[]>>; vendas: Venda[]; despesas: Despesa[]; receber: Receber[]; onRetirada: (d: Despesa) => void; onExcluirRetirada: (id: string) => void }) {
   const hoje = hojeLocal();
   const [aberta, setAberta] = useState<string | null>(null);
+  const [erroRetirada, setErroRetirada] = useState("");
+  const retiradas = despesas.filter((d) => d.tipo === PRO_LABORE).sort((a, b) => b.data.localeCompare(a.data));
   const padrao = contas[0]?.id ?? "";
   const de = (c?: string) => (c && contas.some((x) => x.id === c) ? c : padrao); // untagged/old entries fall into the first account
   const movs = [
     ...vendas.map((v) => ({ id: "v" + v.id, conta: de(v.conta), data: v.data, nome: v.produto, valor: v.qtd * v.preco })),
-    ...despesas.map((d) => ({ id: "d" + d.id, conta: de(d.conta), data: d.data, nome: d.descricao, valor: -d.valor })),
+    ...despesas.map((d) => movimentoDespesa(d, de(d.conta))),
     ...transf.flatMap((t) => [{ id: t.id + "s", conta: t.de, data: t.data, nome: "Transferência enviada", valor: -t.valor }, { id: t.id + "e", conta: t.para, data: t.data, nome: "Transferência recebida", valor: t.valor }]),
   ].sort((a, b) => b.data.localeCompare(a.data));
   const resumo = contas.map((c) => {
@@ -740,6 +743,20 @@ function ContasTab({ contas, setContas, transf, setTransf, vendas, despesas, rec
     e.preventDefault(); const f = new FormData(e.currentTarget); const t = { id: uid(), data: String(f.get("data")), de: String(f.get("de")), para: String(f.get("para")), valor: Number(f.get("valor")) };
     if (t.de === t.para || !(t.valor > 0)) return alert("Escolha contas diferentes e um valor maior que zero.");
     setTransf((s) => [...s, t]); (e.currentTarget.elements.namedItem("valor") as HTMLInputElement).value = "";
+  }
+  function retirar(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const f = new FormData(form);
+    const conta = String(f.get("conta") ?? "");
+    try {
+      if (!contas.some((c) => c.id === conta)) throw new Error("Escolha uma conta válida.");
+      onRetirada(criarRetirada({ id: uid(), data: String(f.get("data") ?? ""), socio: String(f.get("socio") ?? ""), valor: Number(f.get("valor")), conta }));
+      setErroRetirada("");
+      form.reset();
+    } catch (error) {
+      setErroRetirada(error instanceof Error ? error.message : "Não foi possível registrar a retirada.");
+    }
   }
   const remover = (c: Conta) => {
     if (contas.length === 1) return alert("Mantenha pelo menos uma conta.");
@@ -789,6 +806,29 @@ function ContasTab({ contas, setContas, transf, setTransf, vendas, despesas, rec
           <p className="mt-2 text-xs text-muted-foreground">Transferências mudam só o saldo das contas — não contam como receita nem despesa.</p>
         </Card>
       </div>
+      <section aria-labelledby="retiradas-titulo" className="space-y-4 border-t border-border pt-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="retiradas-titulo" className="font-display text-xl font-bold">Retiradas de sócios</h2>
+          <span className="text-sm text-muted-foreground">Total pro labore: <span className="font-semibold text-destructive">{brl(retiradas.reduce((s, d) => s + d.valor, 0))}</span></span>
+        </div>
+        <form onSubmit={retirar} className="grid gap-3 md:grid-cols-2 lg:grid-cols-5 lg:items-end">
+          <label className="text-sm">Sócio<input name="socio" required className={inp2} /></label>
+          <label className="text-sm">Sai da conta<ContaSelect name="conta" /></label>
+          <label className="text-sm">Data<input name="data" type="date" defaultValue={hoje} required className={inp2} /></label>
+          <label className="text-sm">Valor (R$)<input name="valor" type="number" min="0.01" step="0.01" required className={inp2} /></label>
+          <Button type="submit" disabled={!contas.length}><TrendingDown />Registrar retirada</Button>
+        </form>
+        {erroRetirada && <p role="alert" className="text-sm text-destructive">{erroRetirada}</p>}
+        {retiradas.length ? <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-muted-foreground"><tr className="border-b border-border"><th className="py-2">Data</th><th>Sócio / descrição</th><th>Conta</th><th>Tipo</th><th className="text-right">Valor</th><th><span className="sr-only">Ações</span></th></tr></thead>
+            <tbody>{retiradas.map((d) => <tr key={d.id} className="border-b border-border/50">
+              <td className="whitespace-nowrap py-3">{d.data.split("-").reverse().join("/")}</td><td>{d.descricao}</td><td>{contas.find((c) => c.id === de(d.conta))?.nome}</td><td>{d.tipo}</td><td className="whitespace-nowrap text-right font-semibold text-destructive">{brl(d.valor)}</td>
+              <td className="text-right"><Button type="button" variant="ghost" size="icon" aria-label={`Excluir ${d.descricao}`} title="Excluir retirada" onClick={() => { if (confirm("Excluir esta retirada? O valor será devolvido ao saldo da conta e removido das despesas.")) onExcluirRetirada(d.id); }}><Trash2 /></Button></td>
+            </tr>)}</tbody>
+          </table>
+        </div> : <p className="text-sm text-muted-foreground">Nenhuma retirada registrada.</p>}
+      </section>
     </div>
   );
 }
