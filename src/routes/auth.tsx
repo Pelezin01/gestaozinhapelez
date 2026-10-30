@@ -58,7 +58,6 @@ function AuthPage() {
           </button>
         </div>
         <div>
-          <p className="sr-only">Gestão financeira</p>
           <h1 className="font-display text-2xl font-bold">{modo === "entrar" ? "Entrar" : "Criar conta"}</h1>
           <p className="mt-1 text-sm text-muted-foreground">Entre para acessar o painel de gastos e lucros.</p>
         </div>
