@@ -20,7 +20,8 @@ export const Route = createFileRoute("/")({
   component: Dashboard,
 });
 
-type Categoria = "Dólar" | "Físico" | "Digital" | "Serviço";
+type Categoria = "Dólar" | "Físico" | "Digital" | "Serviço" | "Marketing Digital";
+type Mkt = { id: string; data: string; produto: string; faturamento: number; anuncios: number; operacao: number; obs: string };
 type Venda = { id: string; data: string; produto: string; categoria: Categoria; qtd: number; preco: number; custo: number };
 type Estoque = { id: string; produto: string; qtd: number; custo: number; preco: number };
 type Pagamento = { id: string; data: string; valor: number };
@@ -30,8 +31,8 @@ const pagoDe = (r: Receber) => r.pagamentos.reduce((s, p) => s + p.valor, 0);
 const restaDe = (r: Receber) => Math.max(0, r.valor - pagoDe(r));
 type Despesa = { id: string; data: string; descricao: string; tipo: string; valor: number };
 
-const CATS: Categoria[] = ["Dólar", "Físico", "Digital", "Serviço"];
-const TIPOS = ["Marketing", "Aluguel", "Salários", "Ferramentas", "Impostos", "Frete", "Outros"];
+const CATS: Categoria[] = ["Dólar", "Físico", "Digital", "Serviço", "Marketing Digital"];
+const TIPOS = ["Anúncios (MKT)", "Operação (MKT)", "Marketing", "Aluguel", "Salários", "Ferramentas", "Impostos", "Frete", "Outros"];
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 const hojeLocal = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
@@ -67,6 +68,7 @@ function seed(): { vendas: Venda[]; despesas: Despesa[] } {
 }
 
 const KEY = "painel-financeiro-v1";
+const KEY3 = "painel-marketing-v1";
 const KEY2 = "painel-estoque-receber-v1";
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)", "var(--muted-foreground)", "var(--primary)"];
@@ -78,7 +80,11 @@ function Dashboard() {
   const [ready, setReady] = useState(false);
   const [periodo, setPeriodo] = useState("6");
   const [modal, setModal] = useState<null | "venda" | "despesa">(null);
-  const [aba, setAba] = useState<"painel" | "estoque" | "receber">("painel");
+  const [aba, setAba] = useState<"painel" | "estoque" | "receber" | "marketing">("painel");
+  const [mkt, setMkt] = useState<Mkt[]>([]);
+  const [mktProds, setMktProds] = useState<string[]>([]);
+  useEffect(() => { const raw = localStorage.getItem(KEY3); if (raw) { const d = JSON.parse(raw); setMkt(d.mkt); setMktProds(d.prods); } }, []);
+  useEffect(() => { if (ready) localStorage.setItem(KEY3, JSON.stringify({ mkt, prods: mktProds })); }, [mkt, mktProds, ready]);
   const [estoque, setEstoque] = useState<Estoque[]>([]);
   const [receber, setReceber] = useState<Receber[]>([]);
   useEffect(() => {
@@ -107,9 +113,14 @@ function Dashboard() {
     return v ? { id: p.id, data: p.data, produto: v.produto, categoria: v.categoria, qtd: v.qtd * f, preco: v.preco, custo: v.custo }
       : { id: p.id, data: p.data, produto: "Fiado: " + r.descricao, categoria: "Físico", qtd: 1, preco: p.valor, custo: 0 };
   })), [receber]);
-  const V = [...vendas, ...vendasRecebidas].filter((v) => v.data >= corte);
+  const vendasMkt = mkt.filter((m) => m.faturamento > 0).map((m): Venda => ({ id: m.id, data: m.data, produto: m.produto, categoria: "Marketing Digital", qtd: 1, preco: m.faturamento, custo: 0 }));
+  const despMkt = mkt.flatMap((m): Despesa[] => [
+    ...(m.anuncios ? [{ id: m.id + "a", data: m.data, descricao: `Anúncios · ${m.produto}`, tipo: "Anúncios (MKT)", valor: m.anuncios }] : []),
+    ...(m.operacao ? [{ id: m.id + "o", data: m.data, descricao: `Operação · ${m.produto}`, tipo: "Operação (MKT)", valor: m.operacao }] : []),
+  ]);
+  const V = [...vendas, ...vendasRecebidas, ...vendasMkt].filter((v) => v.data >= corte);
   const futuro = receber.filter((r) => restaDe(r) > 0);
-  const D = despesas.filter((d) => d.data >= corte);
+  const D = [...despesas, ...despMkt].filter((d) => d.data >= corte);
 
   const receita = V.reduce((s, v) => s + v.qtd * v.preco, 0);
   const cmv = V.reduce((s, v) => s + v.qtd * v.custo, 0);
@@ -154,13 +165,14 @@ function Dashboard() {
         </header>
 
         <nav className="mb-6 flex gap-1 rounded-xl border border-border bg-card p-1 w-fit">
-          {([["painel", "Painel"], ["estoque", "Estoque"], ["receber", "Contas a receber"]] as const).map(([k, l]) => (
+          {([["painel", "Painel"], ["estoque", "Estoque"], ["receber", "Contas a receber"], ["marketing", "Marketing digital"]] as const).map(([k, l]) => (
             <button key={k} onClick={() => setAba(k)} className={`rounded-lg px-4 py-2 text-sm font-semibold ${aba === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
               {l}{k === "receber" && futuro.length ? ` (${futuro.length})` : ""}
             </button>
           ))}
         </nav>
         {aba === "estoque" && <EstoqueTab itens={estoque} setItens={setEstoque} />}
+        {aba === "marketing" && <MarketingTab itens={mkt} setItens={setMkt} prods={mktProds} setProds={setMktProds} />}
         {aba === "receber" && <ReceberTab itens={receber} setItens={setReceber} />}
         {aba === "painel" && <>
         <section className="grid grid-cols-2 gap-4 lg:grid-cols-5">
@@ -477,6 +489,78 @@ function ReceberTab({ itens, setItens }: { itens: Receber[]; setItens: React.Dis
           })}
         </ul>
         {!itens.length && <p className="py-6 text-center text-sm text-muted-foreground">Nenhuma conta a receber.</p>}
+      </Card>
+    </div>
+  );
+}
+
+function MarketingTab({ itens, setItens, prods, setProds }: { itens: Mkt[]; setItens: React.Dispatch<React.SetStateAction<Mkt[]>>; prods: string[]; setProds: React.Dispatch<React.SetStateAction<string[]>> }) {
+  const hoje = hojeLocal();
+  const [mes, setMes] = useState(hoje.slice(0, 7));
+  const [novoProd, setNovoProd] = useState("");
+  const doMes = itens.filter((i) => i.data.startsWith(mes)).sort((a, b) => b.data.localeCompare(a.data));
+  const fat = doMes.reduce((s, i) => s + i.faturamento, 0), ads = doMes.reduce((s, i) => s + i.anuncios, 0), op = doMes.reduce((s, i) => s + i.operacao, 0);
+  const lucro = fat - ads - op;
+  const porProd = prods.concat(doMes.map((i) => i.produto).filter((p) => !prods.includes(p))).filter((v, i, a) => a.indexOf(v) === i).map((p) => {
+    const l = doMes.filter((i) => i.produto === p);
+    const f = l.reduce((s, i) => s + i.faturamento, 0), a = l.reduce((s, i) => s + i.anuncios, 0), o = l.reduce((s, i) => s + i.operacao, 0);
+    return { p, f, a, o, lucro: f - a - o, roas: a ? f / a : 0 };
+  });
+  function add(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); const f = new FormData(e.currentTarget); const n = (k: string) => Number(f.get(k) || 0);
+    setItens((s) => [...s, { id: uid(), data: String(f.get("data")), produto: String(f.get("produto")), faturamento: n("faturamento"), anuncios: n("anuncios"), operacao: n("operacao"), obs: String(f.get("obs") ?? "") }]);
+    const form = e.currentTarget; ["faturamento", "anuncios", "operacao", "obs"].forEach((k) => { (form.elements.namedItem(k) as HTMLInputElement).value = ""; });
+  }
+  const tone = (v: number) => (v >= 0 ? "text-primary" : "text-destructive");
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center gap-2 text-sm"><span className="text-muted-foreground">Mês:</span><input type="month" value={mes} onChange={(e) => setMes(e.target.value)} className="rounded-lg border border-input bg-card px-3 py-2" /></div>
+      <section className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+        <Kpi label="Faturamento" value={brl(fat)} icon={<TrendingUp size={18} />} tone="text-primary" />
+        <Kpi label="Gasto em anúncios" value={brl(ads)} icon={<TrendingDown size={18} />} tone="text-accent" />
+        <Kpi label="Gasto de operação" value={brl(op)} icon={<TrendingDown size={18} />} tone="text-destructive" />
+        <Kpi label={lucro >= 0 ? "Lucro" : "Prejuízo"} value={brl(lucro)} sub={fat ? `Margem ${pct(lucro / fat)}` : undefined} icon={<Wallet size={18} />} tone={tone(lucro)} />
+        <Kpi label="ROAS" value={ads ? `${(fat / ads).toFixed(2)}x` : "—"} sub="Faturamento ÷ anúncios" icon={<Percent size={18} />} tone="text-chart-3" />
+      </section>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card title="Produtos">
+          <form onSubmit={(e) => { e.preventDefault(); const v = novoProd.trim(); if (v && !prods.includes(v)) setProds((s) => [...s, v]); setNovoProd(""); }} className="flex gap-2">
+            <input value={novoProd} onChange={(e) => setNovoProd(e.target.value)} placeholder="Nome do produto" className={inp2} />
+            <button className="rounded-lg bg-primary px-3 font-semibold text-primary-foreground"><Plus size={16} /></button>
+          </form>
+          <ul className="mt-3 space-y-1 text-sm">
+            {prods.map((p) => <li key={p} className="flex items-center justify-between rounded-md px-2 py-1 hover:bg-muted">{p}<button aria-label="Remover" onClick={() => setProds((s) => s.filter((x) => x !== p))} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button></li>)}
+            {!prods.length && <li className="text-muted-foreground">Cadastre os produtos que você anuncia.</li>}
+          </ul>
+        </Card>
+        <Card title="Lançamento do dia" className="lg:col-span-2">
+          <form onSubmit={add} className="grid gap-2 md:grid-cols-3 md:items-end">
+            <label className="text-sm">Data<input name="data" type="date" defaultValue={hoje} required className={inp2} /></label>
+            <label className="text-sm md:col-span-2">Produto
+              <select name="produto" required className={inp2}>{prods.map((p) => <option key={p}>{p}</option>)}</select></label>
+            <label className="text-sm">Faturamento (R$)<input name="faturamento" type="number" min="0" step="any" className={inp2} /></label>
+            <label className="text-sm">Anúncios (R$)<input name="anuncios" type="number" min="0" step="any" className={inp2} /></label>
+            <label className="text-sm">Operação (R$)<input name="operacao" type="number" min="0" step="any" className={inp2} /></label>
+            <label className="text-sm md:col-span-3">Observação<input name="obs" placeholder="Ex.: campanha nova, criativo X" className={inp2} /></label>
+            <button disabled={!prods.length} className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground disabled:opacity-40 md:col-span-3">{prods.length ? "Registrar dia" : "Cadastre um produto primeiro"}</button>
+          </form>
+          <p className="mt-2 text-xs text-muted-foreground">Os totais entram no Painel: faturamento como receita de "Marketing Digital" e os gastos como despesas.</p>
+        </Card>
+      </div>
+      <Card title="Resultado por produto no mês">
+        <div className="overflow-x-auto"><table className="w-full text-sm">
+          <thead className="text-left text-muted-foreground"><tr className="border-b border-border"><th className="py-2">Produto</th><th className="text-right">Faturamento</th><th className="text-right">Anúncios</th><th className="text-right">Operação</th><th className="text-right">Lucro/Prejuízo</th><th className="text-right">ROAS</th></tr></thead>
+          <tbody>{porProd.map((x) => <tr key={x.p} className="border-b border-border/50"><td className="py-2 font-medium">{x.p}</td><td className="text-right">{brl(x.f)}</td><td className="text-right text-muted-foreground">{brl(x.a)}</td><td className="text-right text-muted-foreground">{brl(x.o)}</td><td className={`text-right font-semibold ${tone(x.lucro)}`}>{brl(x.lucro)}</td><td className="text-right">{x.a ? `${x.roas.toFixed(2)}x` : "—"}</td></tr>)}</tbody>
+        </table></div>
+      </Card>
+      <Card title="Diário do mês">
+        <div className="overflow-x-auto"><table className="w-full text-sm">
+          <thead className="text-left text-muted-foreground"><tr className="border-b border-border"><th className="py-2">Data</th><th>Produto</th><th className="text-right">Faturamento</th><th className="text-right">Anúncios</th><th className="text-right">Operação</th><th className="text-right">Resultado do dia</th><th></th></tr></thead>
+          <tbody>{doMes.map((i) => { const l = i.faturamento - i.anuncios - i.operacao; return (
+            <tr key={i.id} className="border-b border-border/50"><td className="py-2">{i.data.split("-").reverse().join("/")}</td><td>{i.produto}{i.obs && <span className="block text-xs text-muted-foreground">{i.obs}</span>}</td><td className="text-right">{brl(i.faturamento)}</td><td className="text-right text-muted-foreground">{brl(i.anuncios)}</td><td className="text-right text-muted-foreground">{brl(i.operacao)}</td>
+              <td className={`text-right font-semibold ${tone(l)}`}>{l >= 0 ? "Lucro " : "Prejuízo "}{brl(Math.abs(l))}</td>
+              <td className="pl-2"><button aria-label="Excluir" onClick={() => setItens((s) => s.filter((x) => x.id !== i.id))} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button></td></tr>); })}</tbody>
+        </table>{!doMes.length && <p className="py-6 text-center text-sm text-muted-foreground">Nenhum lançamento neste mês.</p>}</div>
       </Card>
     </div>
   );
