@@ -19,7 +19,7 @@ import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { TrendingUp, TrendingDown, Wallet, Percent, Plus, Trash2, X } from "lucide-react";
+import { TrendingUp, TrendingDown, Wallet, Percent, Plus, Trash2, X, LayoutDashboard, Package, HandCoins, Megaphone, ShoppingCart, Tags, LogOut } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/")({
   head: () => ({
