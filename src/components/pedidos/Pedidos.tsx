@@ -484,7 +484,7 @@ export default function Pedidos({ products }: { products: PedidoProduto[] }) {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1">
-                        <Button size="icon" variant="ghost" onClick={() => openEdit(o)}>
+                        <Button size="icon" variant="ghost" onClick={() => openEdit(o)} aria-label="Editar pedido">
                           <Pencil className="h-4 w-4" />
                         </Button>
                         <Button
@@ -492,6 +492,7 @@ export default function Pedidos({ products }: { products: PedidoProduto[] }) {
                           variant="ghost"
                           className="text-destructive hover:text-destructive"
                           onClick={() => setConfirmDelete(o)}
+                          aria-label="Excluir pedido"
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>
