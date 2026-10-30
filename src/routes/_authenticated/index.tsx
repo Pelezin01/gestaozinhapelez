@@ -263,7 +263,7 @@ function Dashboard() {
             </button>
           </div>
         </aside>
-        <div className="min-w-0 flex-1 px-4 py-8 md:px-8">
+        <div className="mx-auto min-w-0 w-full max-w-[1600px] flex-1 px-4 py-8 md:px-10">
         <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0">
             <p className="text-sm uppercase tracking-widest text-primary md:hidden">Gestão financeira</p>
