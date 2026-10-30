@@ -243,8 +243,8 @@ function Dashboard() {
   return (
     <CatsCtx.Provider value={cats}><ContasCtx.Provider value={contas}>
     <div className="min-h-screen bg-background text-foreground">
-      <div className="mx-auto flex max-w-[1500px] flex-col md:flex-row">
-        <aside className="shrink-0 border-b border-border bg-card/60 md:sticky md:top-0 md:flex md:h-screen md:w-60 md:flex-col md:border-b-0 md:border-r">
+      <div className="flex flex-col md:flex-row">
+        <aside className="shrink-0 border-b border-border bg-card/60 md:sticky md:top-0 md:flex md:h-screen md:w-56 md:flex-col md:border-b-0 md:border-r">
           <div className="hidden px-5 pb-2 pt-6 md:block">
             <p className="text-xs uppercase tracking-widest text-primary">Gestão financeira</p>
             <h1 className="font-display text-xl font-bold">Gastos & Lucros</h1>
@@ -263,7 +263,7 @@ function Dashboard() {
             </button>
           </div>
         </aside>
-        <div className="min-w-0 flex-1 px-4 py-8 md:px-8">
+        <div className="mx-auto min-w-0 w-full max-w-[1600px] flex-1 px-4 py-8 md:px-10">
         <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0">
             <p className="text-sm uppercase tracking-widest text-primary md:hidden">Gestão financeira</p>
