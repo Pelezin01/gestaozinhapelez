@@ -20,7 +20,7 @@ export const Route = createFileRoute("/auth")({
 
 function AuthPage() {
   const navigate = useNavigate();
-  const [modo, setModo] = useState<"entrar" | "criar">("entrar");
+  const modo = "entrar" as const;
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [msg, setMsg] = useState("");
@@ -31,16 +31,9 @@ function AuthPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setErro(""); setMsg(""); setLoading(true);
-    if (modo === "entrar") {
-      const { error } = await supabase.auth.signInWithPassword({ email, password: senha });
-      if (error) setErro(error.message === "Invalid login credentials" ? "E-mail ou senha incorretos." : error.message);
-      else navigate({ to: "/" });
-    } else {
-      const { data, error } = await supabase.auth.signUp({ email, password: senha, options: { emailRedirectTo: window.location.origin } });
-      if (error) setErro(error.message);
-      else if (data.session) navigate({ to: "/" });
-      else setMsg("Conta criada! Confirme pelo link enviado ao seu e-mail.");
-    }
+    const { error } = await supabase.auth.signInWithPassword({ email, password: senha });
+    if (error) setErro(error.message === "Invalid login credentials" ? "E-mail ou senha incorretos." : error.message);
+    else navigate({ to: "/" });
     setLoading(false);
   }
   async function social(p: "google" | "lovable") {
@@ -60,7 +53,7 @@ function AuthPage() {
           <p className="mt-1 text-sm text-muted-foreground">Entre para acessar o painel de gastos e lucros.</p>
         </div>
         <button type="button" onClick={() => social("google")} className="w-full rounded-lg border border-input bg-background py-2 text-sm font-semibold hover:bg-muted">Continuar com Google</button>
-        <button type="button" className="lovable-auth-button w-full" onClick={() => social("lovable")}>Continue with Lovable</button>
+        <button type="button" className="lovable-auth-button w-full" onClick={() => social("lovable")}>Sign in with Lovable</button>
         <div className="text-center text-xs text-muted-foreground">ou com e-mail</div>
         <form onSubmit={submit} className="space-y-3">
           <input type="email" required placeholder="E-mail" value={email} onChange={(e) => setEmail(e.target.value)} className={inp} />
@@ -69,9 +62,7 @@ function AuthPage() {
         </form>
         {erro && <p className="text-sm text-destructive">{erro}</p>}
         {msg && <p className="text-sm text-primary">{msg}</p>}
-        <button onClick={() => setModo(modo === "entrar" ? "criar" : "entrar")} className="w-full text-sm text-muted-foreground underline">
-          {modo === "entrar" ? "Não tem conta? Criar conta" : "Já tem conta? Entrar"}
-        </button>
+        <p className="text-center text-xs text-muted-foreground">Acesso apenas para contas autorizadas.</p>
       </div>
     </div>
   );
