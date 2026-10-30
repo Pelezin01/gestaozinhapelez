@@ -3,10 +3,11 @@ import { useServerFn } from "@tanstack/react-start";
 import { Sparkles } from "lucide-react";
 import { gerarResumoSemanal } from "@/lib/marketing-summary.functions";
 import { Button } from "@/components/ui/button";
-import { criarRetirada, movimentoDespesa, PRO_LABORE, type Despesa } from "@/lib/partner-withdrawals";
+import { criarRetirada, PRO_LABORE, type Despesa } from "@/lib/partner-withdrawals";
 import { carregarFinanceiro, limparEstoqueExemplo, LIMPEZA_EXEMPLOS } from "@/lib/financial-storage";
 import { DatePeriodFilter } from "@/components/date-period-filter";
 import { intervaloPeriodo, dentroPeriodo, type Periodo, type Intervalo } from "@/lib/date-period";
+import { contaDaLista, movimentosDeContas, resumoDeContas, saldoTotal, type ResumoConta } from "@/lib/account-balances";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
@@ -175,6 +176,8 @@ function Dashboard() {
   const V = todasV.filter((v) => dentroPeriodo(v.data, intervalo));
   const futuro = receber.filter((r) => restaDe(r) > 0);
   const D = todasD.filter((d) => dentroPeriodo(d.data, intervalo));
+  const resumoContas = resumoDeContas(contas, movimentosDeContas({ contas, vendas: todasV, despesas: todasD, transf }), receber);
+  const saldoContas = saldoTotal(resumoContas);
 
   const receita = V.reduce((s, v) => s + v.qtd * v.preco, 0);
   const cmv = V.reduce((s, v) => s + v.qtd * v.custo, 0);
@@ -233,7 +236,8 @@ function Dashboard() {
         </>}
         {aba === "receber" && <ReceberTab itens={receber} setItens={setReceber} />}
         {aba === "painel" && <>
-        <section className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+        <section className="grid grid-cols-2 gap-4 lg:grid-cols-6">
+          <Kpi label="Saldo total" value={brl(saldoContas)} sub={`${contas.length} conta(s) · tudo que já entrou`} icon={<Wallet size={18} />} tone={saldoContas >= 0 ? "text-primary" : "text-destructive"} />
           <Kpi label="Receita" value={brl(receita)} icon={<TrendingUp size={18} />} tone="text-primary" />
           <Kpi label="Custo dos produtos" value={brl(cmv)} icon={<TrendingDown size={18} />} tone="text-accent" />
           <Kpi label="Despesas" value={brl(desp)} icon={<TrendingDown size={18} />} tone="text-destructive" />
