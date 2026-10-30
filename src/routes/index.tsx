@@ -34,6 +34,7 @@ const CATS: Categoria[] = ["Dólar", "Físico", "Digital", "Serviço"];
 const TIPOS = ["Marketing", "Aluguel", "Salários", "Ferramentas", "Impostos", "Frete", "Outros"];
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
+const hojeLocal = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 function seed(): { vendas: Venda[]; despesas: Despesa[] } {
@@ -306,7 +307,7 @@ function Donut({ data }: { data: { name: string; value: number }[] }) {
 }
 
 function Modal({ tipo, onClose, produtos, estoque, onVenda, onDespesa }: { tipo: "venda" | "despesa"; onClose: () => void; produtos: string[]; estoque: Estoque[]; onVenda: (v: Venda, fiado?: { cliente: string; vencimento: string; entrada: number }) => void; onDespesa: (d: Despesa) => void }) {
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = hojeLocal();
   const [fiado, setFiado] = useState(false);
   const [sel, setSel] = useState<Estoque | undefined>();
   const inp = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
@@ -411,7 +412,7 @@ function EstoqueTab({ itens, setItens }: { itens: Estoque[]; setItens: React.Dis
 }
 
 function ReceberTab({ itens, setItens }: { itens: Receber[]; setItens: React.Dispatch<React.SetStateAction<Receber[]>> }) {
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = hojeLocal();
   const abertos = itens.filter((i) => restaDe(i) > 0);
   const vencidos = abertos.filter((i) => i.vencimento < hoje);
   const [valores, setValores] = useState<Record<string, string>>({});
