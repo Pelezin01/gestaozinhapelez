@@ -1,0 +1,1 @@
+ALTER TABLE public.mkt_lancamentos ADD COLUMN conta text NOT NULL DEFAULT '';

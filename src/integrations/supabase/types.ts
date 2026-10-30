@@ -17,6 +17,7 @@ export type Database = {
       mkt_lancamentos: {
         Row: {
           anuncios: number
+          conta: string
           created_at: string
           data: string
           faturamento: number
@@ -28,6 +29,7 @@ export type Database = {
         }
         Insert: {
           anuncios?: number
+          conta?: string
           created_at?: string
           data: string
           faturamento?: number
@@ -39,6 +41,7 @@ export type Database = {
         }
         Update: {
           anuncios?: number
+          conta?: string
           created_at?: string
           data?: string
           faturamento?: number
