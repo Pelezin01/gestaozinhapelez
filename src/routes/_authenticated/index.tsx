@@ -10,6 +10,7 @@ import Pedidos from "@/components/pedidos/Pedidos";
 import { usePurchaseOrders } from "@/hooks/usePurchaseOrders";
 import { reconciliarEstoque } from "@/lib/order-stock";
 import { carregarFinanceiro, limparEstoqueExemplo, LIMPEZA_EXEMPLOS, COMPRA, RECLASSIFICA_COMPRAS, reclassificarCompras } from "@/lib/financial-storage";
+import { FORMAS_KEY, FORMAS_PADRAO, carregarFormas } from "@/lib/payment-methods";
 import { DatePeriodFilter } from "@/components/date-period-filter";
 import { intervaloPeriodo, dentroPeriodo, type Periodo, type Intervalo } from "@/lib/date-period";
 import { contaDaLista, movimentosDeContas, resumoDeContas, saldoTotal, type ResumoConta } from "@/lib/account-balances";
@@ -51,10 +52,15 @@ function ContaSelect(props: { name?: string; value?: string; defaultValue?: stri
   const contas = useContext(ContasCtx);
   return <select name={props.name} value={props.value} defaultValue={props.defaultValue} onChange={(e) => props.onChange?.(e.target.value)} className={props.className ?? "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"}>{contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select>;
 }
-type Venda = { id: string; data: string; produto: string; categoria: Categoria; qtd: number; preco: number; custo: number; conta?: string | undefined };
+const FormasCtx = createContext<string[]>([]);
+function FormaSelect(props: { name?: string; value?: string; defaultValue?: string | undefined; onChange?: (v: string) => void; className?: string }) {
+  const formas = useContext(FormasCtx);
+  return <select name={props.name} value={props.value} defaultValue={props.defaultValue} onChange={(e) => props.onChange?.(e.target.value)} className={props.className ?? "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"}>{formas.map((f) => <option key={f}>{f}</option>)}</select>;
+}
+type Venda = { id: string; data: string; produto: string; categoria: Categoria; qtd: number; preco: number; custo: number; conta?: string | undefined; forma?: string | undefined };
 type Estoque = { id: string; produto: string; qtd: number; custo: number; preco: number; minimo?: number | undefined; sku?: string | undefined };
-type Pagamento = { id: string; data: string; valor: number; conta?: string | undefined };
-type Receber = { id: string; cliente: string; descricao: string; valor: number; vencimento: string; pagamentos: Pagamento[]; conta?: string | undefined;
+type Pagamento = { id: string; data: string; valor: number; conta?: string | undefined; forma?: string | undefined };
+type Receber = { id: string; cliente: string; descricao: string; valor: number; vencimento: string; pagamentos: Pagamento[]; conta?: string | undefined; forma?: string | undefined;
   venda?: { produto: string; categoria: Categoria; qtd: number; preco: number; custo: number } };
 const pagoDe = (r: Receber) => r.pagamentos.reduce((s, p) => s + p.valor, 0);
 const restaDe = (r: Receber) => Math.max(0, r.valor - pagoDe(r));
@@ -155,6 +161,10 @@ function Dashboard() {
     setContasOk(true);
   }, []);
   useEffect(() => { if (contasOk) localStorage.setItem(KEY4, JSON.stringify({ contas, transf })); }, [contas, transf, contasOk]);
+  const [formas, setFormas] = useState<string[]>(FORMAS_PADRAO);
+  const [formasOk, setFormasOk] = useState(false);
+  useEffect(() => { setFormas(carregarFormas(localStorage.getItem(FORMAS_KEY))); setFormasOk(true); }, []);
+  useEffect(() => { if (formasOk) localStorage.setItem(FORMAS_KEY, JSON.stringify(formas)); }, [formas, formasOk]);
   const [estoque, setEstoque] = useState<Estoque[]>([]);
   const [receber, setReceber] = useState<Receber[]>([]);
   useEffect(() => {
@@ -188,8 +198,8 @@ function Dashboard() {
     const f = r.valor ? p.valor / r.valor : 0;
     const v = r.venda;
     const conta = p.conta ?? r.conta;
-    return v ? { id: p.id, data: p.data, produto: v.produto, categoria: v.categoria, qtd: v.qtd * f, preco: v.preco, custo: v.custo, conta }
-      : { id: p.id, data: p.data, produto: "Fiado: " + r.descricao, categoria: "Físico", qtd: 1, preco: p.valor, custo: 0, conta };
+    return v ? { id: p.id, data: p.data, produto: v.produto, categoria: v.categoria, qtd: v.qtd * f, preco: v.preco, custo: v.custo, conta, forma: p.forma ?? r.forma }
+      : { id: p.id, data: p.data, produto: "Fiado: " + r.descricao, categoria: "Físico", qtd: 1, preco: p.valor, custo: 0, conta, forma: p.forma ?? r.forma };
   })), [receber]);
   const vendasMkt = mkt.filter((m) => m.faturamento > 0).map((m): Venda => ({ id: m.id, data: m.data, produto: m.produto, categoria: "Marketing Digital", qtd: 1, preco: m.faturamento, custo: 0, conta: m.conta }));
   const despMkt = mkt.flatMap((m): Despesa[] => [
@@ -244,7 +254,7 @@ function Dashboard() {
   ] as const;
 
   return (
-    <CatsCtx.Provider value={cats}><ContasCtx.Provider value={contas}>
+    <CatsCtx.Provider value={cats}><ContasCtx.Provider value={contas}><FormasCtx.Provider value={formas}>
     <div className="min-h-screen bg-background text-foreground">
       <div className="flex flex-col md:flex-row">
         <aside className="shrink-0 border-b border-border bg-card/60 md:sticky md:top-0 md:flex md:h-screen md:w-56 md:flex-col md:border-b-0 md:border-r">
@@ -280,9 +290,9 @@ function Dashboard() {
         </header>
 
         {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} despesas={todasD} resumo={resumoContas} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={(id) => setDespesas((s) => s.filter((d) => d.id !== id))} />}
-        {aba === "estoque" && <ProdutosTab itens={estoque} setItens={setEstoque} contas={contas} hoje={hojeLocal} compra={COMPRA} onCompra={(d) => setDespesas((x) => [d, ...x])} />}
+        {aba === "estoque" && <ProdutosTab itens={estoque} setItens={setEstoque} contas={contas} formas={formas} hoje={hojeLocal} compra={COMPRA} onCompra={(d) => setDespesas((x) => [d, ...x])} />}
         {aba === "transacoes" && <TransacoesTab vendas={vendas} recebidas={vendasRecebidas} vendasMkt={vendasMkt} despesas={despesas} despMkt={despMkt} transf={transf}
-          contas={contas} contaPadrao={contas[0]?.id ?? ""} categorias={cats.receitas} tipos={cats.despesas} noPeriodo={(d) => dentroPeriodo(d, intervalo)}
+          contas={contas} contaPadrao={contas[0]?.id ?? ""} categorias={cats.receitas} tipos={cats.despesas} formas={formas} noPeriodo={(d) => dentroPeriodo(d, intervalo)}
           onEditVenda={(v) => setVendas((s) => s.map((x) => x.id === v.id ? v : x))} onDelVenda={(id) => setVendas((s) => s.filter((x) => x.id !== id))}
           onEditDespesa={(d) => setDespesas((s) => s.map((x) => x.id === d.id ? d : x))} onDelDespesa={(id) => setDespesas((s) => s.filter((x) => x.id !== id))}
           onDelTransf={(id) => setTransf((s) => s.filter((x) => x.id !== id))} />}
@@ -291,7 +301,7 @@ function Dashboard() {
           <MarketingTab itens={mkt} prods={mktProds} acoes={mktAcoes} />
         </>}
         {aba === "pedidos" && <Pedidos products={estoque.map((e) => ({ id: e.id, name: e.produto, cost_price: e.custo, price: e.preco }))} />}
-        {aba === "categorias" && <CategoriasTab cats={cats} setCats={setCats} />}
+        {aba === "categorias" && <CategoriasTab cats={cats} setCats={setCats} formas={formas} setFormas={setFormas} />}
         {aba === "receber" && <ReceberTab itens={receber} setItens={setReceber} />}
         {aba === "painel" && <>
         <section className="grid grid-cols-2 gap-4 lg:grid-cols-6">
@@ -407,7 +417,7 @@ function Dashboard() {
             pagamentos: fiado.entrada > 0 ? [{ id: uid(), data: v.data, valor: Math.min(fiado.entrada, v.qtd * v.preco), conta: v.conta }] : [], venda: { produto: v.produto, categoria: v.categoria, qtd: v.qtd, preco: v.preco, custo: v.custo } }]);
         }} onDespesa={(d) => setDespesas((s) => [...s, d])} onTransf={(t) => setTransf((s) => [...s, t])} />}
     </div>
-    </ContasCtx.Provider></CatsCtx.Provider>
+    </FormasCtx.Provider></ContasCtx.Provider></CatsCtx.Provider>
   );
 }
 
