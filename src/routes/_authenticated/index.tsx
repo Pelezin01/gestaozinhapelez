@@ -52,7 +52,8 @@ const pagoDe = (r: Receber) => r.pagamentos.reduce((s, p) => s + p.valor, 0);
 const restaDe = (r: Receber) => Math.max(0, r.valor - pagoDe(r));
 
 const CATS: Categoria[] = ["Dólar", "Físico", "Digital", "Serviço", "Marketing Digital"];
-const TIPOS = ["Anúncios (MKT)", "Operação (MKT)", "Marketing", "Aluguel", "Salários", PRO_LABORE, "Ferramentas", "Impostos", "Frete", "Outros"];
+const COMPRA = "Compra de mercadoria (estoque/dólar)";
+const TIPOS = [COMPRA, "Anúncios (MKT)", "Operação (MKT)", "Marketing", "Aluguel", "Salários", PRO_LABORE, "Ferramentas", "Impostos", "Frete", "Outros"];
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 const hojeLocal = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
@@ -175,7 +176,9 @@ function Dashboard() {
   const todasD = [...despesas, ...despMkt];
   const V = todasV.filter((v) => dentroPeriodo(v.data, intervalo));
   const futuro = receber.filter((r) => restaDe(r) > 0);
-  const D = todasD.filter((d) => dentroPeriodo(d.data, intervalo));
+  // Purchases leave the account but are already counted as product cost at sale time.
+  const Dp = todasD.filter((d) => dentroPeriodo(d.data, intervalo));
+  const D = Dp.filter((d) => d.tipo !== COMPRA);
   const resumoContas = resumoDeContas(contas, movimentosDeContas({ contas, vendas: todasV, despesas: todasD, transf }), receber);
   const saldoContas = saldoTotal(resumoContas);
 
@@ -202,7 +205,7 @@ function Dashboard() {
   const porCat = CATS.map((c) => ({ name: c, value: produtos.filter((p) => p.categoria === c).reduce((s, p) => s + p.lucro, 0) })).filter((c) => c.value > 0);
   const porTipo = TIPOS.map((t) => ({ name: t, value: D.filter((d) => d.tipo === t).reduce((s, d) => s + d.valor, 0) })).filter((c) => c.value > 0);
   const recentes = [...V.map((v) => ({ id: v.id, data: v.data, nome: `${v.produto} ×${v.qtd}`, valor: v.qtd * v.preco, tipo: "venda" as const })),
-    ...D.map((d) => ({ id: d.id, data: d.data, nome: d.descricao, valor: -d.valor, tipo: "despesa" as const }))].sort((a, b) => b.data.localeCompare(a.data)).slice(0, 12);
+    ...Dp.map((d) => ({ id: d.id, data: d.data, nome: d.descricao, valor: -d.valor, tipo: "despesa" as const }))].sort((a, b) => b.data.localeCompare(a.data)).slice(0, 12);
 
   return (
     <ContasCtx.Provider value={contas}>
