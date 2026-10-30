@@ -3,10 +3,11 @@ import { useServerFn } from "@tanstack/react-start";
 import { Sparkles } from "lucide-react";
 import { gerarResumoSemanal } from "@/lib/marketing-summary.functions";
 import { Button } from "@/components/ui/button";
-import { criarRetirada, movimentoDespesa, PRO_LABORE, type Despesa } from "@/lib/partner-withdrawals";
+import { criarRetirada, PRO_LABORE, type Despesa } from "@/lib/partner-withdrawals";
 import { carregarFinanceiro, limparEstoqueExemplo, LIMPEZA_EXEMPLOS } from "@/lib/financial-storage";
 import { DatePeriodFilter } from "@/components/date-period-filter";
 import { intervaloPeriodo, dentroPeriodo, type Periodo, type Intervalo } from "@/lib/date-period";
+import { contaDaLista, movimentosDeContas, resumoDeContas, saldoTotal, type ResumoConta } from "@/lib/account-balances";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
@@ -175,6 +176,8 @@ function Dashboard() {
   const V = todasV.filter((v) => dentroPeriodo(v.data, intervalo));
   const futuro = receber.filter((r) => restaDe(r) > 0);
   const D = todasD.filter((d) => dentroPeriodo(d.data, intervalo));
+  const resumoContas = resumoDeContas(contas, movimentosDeContas({ contas, vendas: todasV, despesas: todasD, transf }), receber);
+  const saldoContas = saldoTotal(resumoContas);
 
   const receita = V.reduce((s, v) => s + v.qtd * v.preco, 0);
   const cmv = V.reduce((s, v) => s + v.qtd * v.custo, 0);
@@ -225,7 +228,7 @@ function Dashboard() {
             </button>
           ))}
         </nav>
-        {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} vendas={todasV} despesas={todasD} receber={receber} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={(id) => setDespesas((s) => s.filter((d) => d.id !== id))} />}
+        {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} despesas={todasD} resumo={resumoContas} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={(id) => setDespesas((s) => s.filter((d) => d.id !== id))} />}
         {aba === "estoque" && <EstoqueTab itens={estoque} setItens={setEstoque} />}
         {aba === "marketing" && <>
           {mktErro && <p className="mb-4 text-sm text-destructive">{mktErro}</p>}
@@ -233,7 +236,8 @@ function Dashboard() {
         </>}
         {aba === "receber" && <ReceberTab itens={receber} setItens={setReceber} />}
         {aba === "painel" && <>
-        <section className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+        <section className="grid grid-cols-2 gap-4 lg:grid-cols-6">
+          <Kpi label="Saldo total" value={brl(saldoContas)} sub={`${contas.length} conta(s) · tudo que já entrou`} icon={<Wallet size={18} />} tone={saldoContas >= 0 ? "text-primary" : "text-destructive"} />
           <Kpi label="Receita" value={brl(receita)} icon={<TrendingUp size={18} />} tone="text-primary" />
           <Kpi label="Custo dos produtos" value={brl(cmv)} icon={<TrendingDown size={18} />} tone="text-accent" />
           <Kpi label="Despesas" value={brl(desp)} icon={<TrendingDown size={18} />} tone="text-destructive" />
@@ -686,24 +690,12 @@ function ResumoIA({ itens }: { itens: Mkt[] }) {
   );
 }
 
-function ContasTab({ contas, setContas, transf, setTransf, vendas, despesas, receber, onRetirada, onExcluirRetirada }: { contas: Conta[]; setContas: React.Dispatch<React.SetStateAction<Conta[]>>; transf: Transf[]; setTransf: React.Dispatch<React.SetStateAction<Transf[]>>; vendas: Venda[]; despesas: Despesa[]; receber: Receber[]; onRetirada: (d: Despesa) => void; onExcluirRetirada: (id: string) => void }) {
+function ContasTab({ contas, setContas, transf, setTransf, despesas, resumo, onRetirada, onExcluirRetirada }: { contas: Conta[]; setContas: React.Dispatch<React.SetStateAction<Conta[]>>; transf: Transf[]; setTransf: React.Dispatch<React.SetStateAction<Transf[]>>; despesas: Despesa[]; resumo: ResumoConta[]; onRetirada: (d: Despesa) => void; onExcluirRetirada: (id: string) => void }) {
   const hoje = hojeLocal();
   const [aberta, setAberta] = useState<string | null>(null);
   const [erroRetirada, setErroRetirada] = useState("");
   const retiradas = despesas.filter((d) => d.tipo === PRO_LABORE).sort((a, b) => b.data.localeCompare(a.data));
-  const padrao = contas[0]?.id ?? "";
-  const de = (c?: string) => (c && contas.some((x) => x.id === c) ? c : padrao); // untagged/old entries fall into the first account
-  const movs = [
-    ...vendas.map((v) => ({ id: "v" + v.id, conta: de(v.conta), data: v.data, nome: v.produto, valor: v.qtd * v.preco })),
-    ...despesas.map((d) => movimentoDespesa(d, de(d.conta))),
-    ...transf.flatMap((t) => [{ id: t.id + "s", conta: t.de, data: t.data, nome: "Transferência enviada", valor: -t.valor }, { id: t.id + "e", conta: t.para, data: t.data, nome: "Transferência recebida", valor: t.valor }]),
-  ].sort((a, b) => b.data.localeCompare(a.data));
-  const resumo = contas.map((c) => {
-    const m = movs.filter((x) => x.conta === c.id);
-    const entrou = m.filter((x) => x.valor > 0).reduce((s, x) => s + x.valor, 0), saiu = -m.filter((x) => x.valor < 0).reduce((s, x) => s + x.valor, 0);
-    const pend = receber.filter((r) => restaDe(r) > 0 && de(r.conta) === c.id);
-    return { c, m, entrou, saiu, saldo: c.inicial + entrou - saiu, pend: pend.reduce((s, r) => s + restaDe(r), 0), nPend: pend.length };
-  });
+  const de = (c?: string) => contaDaLista(contas, c); // untagged/old entries fall into the first account
   function addConta(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); const f = new FormData(e.currentTarget);
     setContas((s) => [...s, { id: uid(), nome: String(f.get("nome")), tipo: String(f.get("tipo")), inicial: Number(f.get("inicial") || 0) }]); e.currentTarget.reset();
@@ -735,10 +727,10 @@ function ContasTab({ contas, setContas, transf, setTransf, vendas, despesas, rec
     <div className="space-y-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-display text-2xl font-bold">Contas financeiras</h2>
-        <p className="text-sm text-muted-foreground">Saldo consolidado: <span className="font-semibold text-foreground">{brl(resumo.reduce((s, r) => s + r.saldo, 0))}</span></p>
+        <p className="text-sm text-muted-foreground">Saldo consolidado: <span className="font-semibold text-foreground">{brl(saldoTotal(resumo))}</span></p>
       </div>
       <section className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {resumo.map(({ c, m, entrou, saiu, saldo, pend, nPend }) => (
+        {resumo.map(({ conta: c, movimentos: m, entrou, saiu, saldo, pendente: pend, nPendentes: nPend }) => (
           <div key={c.id} className="rounded-xl border border-border bg-card p-5">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3"><span className="rounded-lg bg-primary/10 p-2 text-primary"><Wallet size={18} /></span><div><p className="font-semibold">{c.nome}</p><p className="text-xs text-muted-foreground">{c.tipo}</p></div></div>
