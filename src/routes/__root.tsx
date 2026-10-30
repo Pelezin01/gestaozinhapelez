@@ -142,5 +142,4 @@ function RootComponent() {
 function ThemedToaster() {
   const { tema } = useTema();
   return <Toaster richColors theme={tema === "escuro" ? "dark" : "light"} />;
-  );
 }
