@@ -19,7 +19,7 @@ import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { TrendingUp, TrendingDown, Wallet, Percent, Plus, Trash2, X } from "lucide-react";
+import { TrendingUp, TrendingDown, Wallet, Percent, Plus, Trash2, X, LayoutDashboard, Package, HandCoins, Megaphone, ShoppingCart, Tags, LogOut } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/")({
   head: () => ({
@@ -229,30 +229,54 @@ function Dashboard() {
   const recentes = [...V.map((v) => ({ id: v.id, data: v.data, nome: `${v.produto} ×${v.qtd}`, valor: v.qtd * v.preco, tipo: "venda" as const })),
     ...Dp.map((d) => ({ id: d.id, data: d.data, nome: d.descricao, valor: -d.valor, tipo: "despesa" as const }))].sort((a, b) => b.data.localeCompare(a.data)).slice(0, 12);
 
+  const sair = async () => { await supabase.auth.signOut(); navigate({ to: "/auth", replace: true }); };
+  const secoes = [
+    ["painel", "Painel", LayoutDashboard],
+    ["contas", "Contas", Wallet],
+    ["estoque", "Estoque", Package],
+    ["receber", "Contas a receber", HandCoins],
+    ["marketing", "Marketing digital", Megaphone],
+    ["pedidos", "Pedidos", ShoppingCart],
+    ["categorias", "Categorias", Tags],
+  ] as const;
+
   return (
     <CatsCtx.Provider value={cats}><ContasCtx.Provider value={contas}>
     <div className="min-h-screen bg-background text-foreground">
-      <div className="mx-auto max-w-7xl px-4 py-8 md:px-8">
+      <div className="mx-auto flex max-w-[1500px] flex-col md:flex-row">
+        <aside className="shrink-0 border-b border-border bg-card/60 md:sticky md:top-0 md:flex md:h-screen md:w-60 md:flex-col md:border-b-0 md:border-r">
+          <div className="hidden px-5 pb-2 pt-6 md:block">
+            <p className="text-xs uppercase tracking-widest text-primary">Gestão financeira</p>
+            <h1 className="font-display text-xl font-bold">Gastos & Lucros</h1>
+          </div>
+          <nav className="flex max-w-full gap-1 overflow-x-auto p-2 md:flex-1 md:flex-col md:overflow-visible md:p-4">
+            {secoes.map(([k, l, Icone]) => (
+              <button key={k} onClick={() => setAba(k)} className={`flex shrink-0 items-center gap-3 whitespace-nowrap rounded-lg px-4 py-2.5 text-sm font-semibold ${aba === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}>
+                <Icone size={17} className="shrink-0" />
+                {l}{k === "receber" && futuro.length ? ` (${futuro.length})` : ""}
+              </button>
+            ))}
+          </nav>
+          <div className="hidden p-4 md:block">
+            <button onClick={sair} title={user?.email ?? ""} className="flex w-full items-center gap-3 rounded-lg px-4 py-2.5 text-sm font-semibold text-muted-foreground hover:bg-muted hover:text-foreground">
+              <LogOut size={17} className="shrink-0" />Sair
+            </button>
+          </div>
+        </aside>
+        <div className="min-w-0 flex-1 px-4 py-8 md:px-8">
         <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="text-sm uppercase tracking-widest text-primary">Gestão financeira</p>
-            <h1 className="font-display text-4xl font-bold">Gastos & Lucros</h1>
+          <div className="min-w-0">
+            <p className="text-sm uppercase tracking-widest text-primary md:hidden">Gestão financeira</p>
+            <h1 className="truncate font-display text-3xl font-bold md:text-4xl">{secoes.find(([k]) => k === aba)?.[1] ?? "Painel"}</h1>
           </div>
           <div className="flex flex-wrap gap-2">
             <DatePeriodFilter periodo={periodo} intervalo={intervalo} onChange={(p, custom) => { if (custom) setPersonalizado(custom); setPeriodo(p); }} />
             <button onClick={() => setModal("venda")} className="inline-flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"><Plus size={16} />Venda</button>
-            <button onClick={async () => { await supabase.auth.signOut(); navigate({ to: "/auth", replace: true }); }} className="rounded-lg border border-input px-3 py-2 text-sm text-muted-foreground hover:text-foreground" title={user?.email ?? ""}>Sair</button>
+            <button onClick={sair} className="rounded-lg border border-input px-3 py-2 text-sm text-muted-foreground hover:text-foreground md:hidden" title={user?.email ?? ""}>Sair</button>
             <button onClick={() => setModal("despesa")} className="inline-flex items-center gap-1 rounded-lg bg-secondary px-4 py-2 text-sm font-semibold hover:bg-muted"><Plus size={16} />Despesa</button>
           </div>
         </header>
 
-        <nav className="mb-6 flex max-w-full gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1 w-fit">
-          {([["painel", "Painel"], ["contas", "Contas"], ["estoque", "Estoque"], ["receber", "Contas a receber"], ["marketing", "Marketing digital"], ["pedidos", "Pedidos"], ["categorias", "Categorias"]] as const).map(([k, l]) => (
-            <button key={k} onClick={() => setAba(k)} className={`shrink-0 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold ${aba === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
-              {l}{k === "receber" && futuro.length ? ` (${futuro.length})` : ""}
-            </button>
-          ))}
-        </nav>
         {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} despesas={todasD} resumo={resumoContas} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={(id) => setDespesas((s) => s.filter((d) => d.id !== id))} />}
         {aba === "estoque" && <EstoqueTab itens={estoque} setItens={setEstoque} onCompra={(d) => setDespesas((x) => [d, ...x])} />}
         {aba === "marketing" && <>
@@ -365,6 +389,7 @@ function Dashboard() {
         <footer className="mt-8 flex justify-between text-xs text-muted-foreground">
           <span>Dados salvos neste navegador.</span>
         </footer>
+        </div>
       </div>
 
       {modal && <Modal tipo={modal} onClose={() => setModal(null)} produtos={[...new Set(vendas.map((v) => v.produto))]}
