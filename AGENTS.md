@@ -14,3 +14,4 @@
 - The whole dashboard lives under src/routes/_authenticated (client-only gate redirecting to /auth). Why: user wants login before entering the panel, not per tab.
 - Partner withdrawals use the existing expense ledger and its persistence, with shared creation and debit helpers in src/lib/partner-withdrawals.ts. Why: account balances, expense totals, and monthly profit must reflect each withdrawal once.
 - Financial browser storage loads through src/lib/financial-storage.ts with empty defaults; the owner-confirmed original examples are removed once with local backups, preserving account-tagged entries. Why: prevent recurring cleanup from deleting future real records with the same names.
+- Dashboard date ranges use local inclusive date boundaries from src/lib/date-period.ts and a shared Shadcn calendar filter; account balances remain all-time. Why: date selections change reports, not the actual money in accounts.
