@@ -51,7 +51,7 @@ export function usePurchaseOrders() {
   const qc = useQueryClient();
   const db = supabase as any;
 
-  const { data: orders = [], isLoading } = useQuery<PurchaseOrder[]>({
+  const { data: orders = [], isLoading, isSuccess } = useQuery<PurchaseOrder[]>({
     queryKey: ["purchase_orders"],
     queryFn: async () => {
       const { data, error } = await db
@@ -166,5 +166,5 @@ export function usePurchaseOrders() {
     onError: () => toast.error("Erro ao remover pedido"),
   });
 
-  return { orders, isLoading, addOrder, updateOrder, updateStatus, deleteOrder };
+  return { orders, isLoading, isSuccess, addOrder, updateOrder, updateStatus, deleteOrder };
 }
