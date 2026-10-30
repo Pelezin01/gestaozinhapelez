@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Sparkles } from "lucide-react";
+import { useTema } from "@/lib/theme";
 import { gerarResumoSemanal } from "@/lib/marketing-summary.functions";
 import { Button } from "@/components/ui/button";
 import { criarRetirada, PRO_LABORE, type Despesa } from "@/lib/partner-withdrawals";
@@ -22,7 +23,7 @@ import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { TrendingUp, TrendingDown, Wallet, Percent, Plus, Trash2, X, LayoutDashboard, ArrowLeftRight, Package, HandCoins, Megaphone, ShoppingCart, Tags, LogOut } from "lucide-react";
+import { TrendingUp, TrendingDown, Wallet, Percent, Plus, Trash2, X, LayoutDashboard, ArrowLeftRight, Package, HandCoins, Megaphone, ShoppingCart, Tags, LogOut, Sun, Moon } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/")({
   head: () => ({
@@ -241,6 +242,7 @@ function Dashboard() {
   const recentes = [...V.map((v) => ({ id: v.id, data: v.data, nome: `${v.produto} ×${v.qtd}`, valor: v.qtd * v.preco, tipo: "venda" as const })),
     ...Dp.map((d) => ({ id: d.id, data: d.data, nome: d.descricao, valor: -d.valor, tipo: "despesa" as const }))].sort((a, b) => b.data.localeCompare(a.data)).slice(0, 12);
 
+  const { alternar } = useTema();
   const sair = async () => { await supabase.auth.signOut(); navigate({ to: "/auth", replace: true }); };
   const secoes = [
     ["painel", "Painel", LayoutDashboard],
@@ -271,6 +273,12 @@ function Dashboard() {
             ))}
           </nav>
           <div className="hidden p-4 md:block">
+            <button onClick={alternar} aria-label="Alternar entre tema claro e escuro" className="mb-1 flex w-full items-center gap-3 rounded-lg px-4 py-2.5 text-sm font-semibold text-muted-foreground hover:bg-muted hover:text-foreground">
+              <Sun size={17} className="shrink-0 dark:hidden" />
+              <Moon size={17} className="hidden shrink-0 dark:block" />
+              <span className="dark:hidden">Tema escuro</span>
+              <span className="hidden dark:inline">Tema claro</span>
+            </button>
             <button onClick={sair} title={user?.email ?? ""} className="flex w-full items-center gap-3 rounded-lg px-4 py-2.5 text-sm font-semibold text-muted-foreground hover:bg-muted hover:text-foreground">
               <LogOut size={17} className="shrink-0" />Sair
             </button>
@@ -285,6 +293,7 @@ function Dashboard() {
           <div className="flex flex-wrap gap-2">
             <DatePeriodFilter periodo={periodo} intervalo={intervalo} onChange={(p, custom) => { if (custom) setPersonalizado(custom); setPeriodo(p); }} />
             <button onClick={() => setModal(true)} className="inline-flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"><Plus size={16} />Nova transação</button>
+            <button onClick={alternar} aria-label="Alternar entre tema claro e escuro" className="rounded-lg border border-input px-3 py-2 text-muted-foreground hover:text-foreground md:hidden"><Sun size={16} className="dark:hidden" /><Moon size={16} className="hidden dark:block" /></button>
             <button onClick={sair} className="rounded-lg border border-input px-3 py-2 text-sm text-muted-foreground hover:text-foreground md:hidden" title={user?.email ?? ""}>Sair</button>
           </div>
         </header>

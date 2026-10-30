@@ -41,8 +41,8 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-warning: var(--warning);
-  --shadow-card: 0 1px 3px 0 hsl(220 25% 10% / 0.06);
-  --shadow-card-hover: 0 4px 12px 0 hsl(220 25% 10% / 0.1);
+  --shadow-card: 0 1px 3px 0 var(--card-shadow);
+  --shadow-card-hover: 0 4px 12px 0 var(--card-shadow-hover);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
@@ -66,6 +66,9 @@
 
 :root {
   --radius: 0.75rem;
+  color-scheme: light;
+  --card-shadow: hsl(220 25% 10% / 0.06);
+  --card-shadow-hover: hsl(220 25% 10% / 0.1);
   --background: hsl(220 20% 97%);
   --foreground: hsl(220 25% 10%);
   --card: hsl(0 0% 100%);
@@ -95,6 +98,40 @@
   --sidebar-foreground: hsl(220 25% 10%);
 }
 
+.dark {
+  --radius: 0.75rem;
+  color-scheme: dark;
+  --card-shadow: hsl(0 0% 0% / 0.45);
+  --card-shadow-hover: hsl(0 0% 0% / 0.6);
+  --background: hsl(220 18% 8%);
+  --foreground: hsl(220 15% 92%);
+  --card: hsl(220 16% 12%);
+  --card-foreground: hsl(220 15% 92%);
+  --popover: hsl(220 16% 14%);
+  --popover-foreground: hsl(220 15% 92%);
+  --primary: hsl(153 55% 45%);
+  --primary-foreground: hsl(220 25% 8%);
+  --secondary: hsl(220 14% 18%);
+  --secondary-foreground: hsl(220 15% 92%);
+  --muted: hsl(220 14% 17%);
+  --muted-foreground: hsl(220 14% 76%);
+  --accent: hsl(38 92% 55%);
+  --accent-foreground: hsl(220 25% 8%);
+  --warning: hsl(38 92% 55%);
+  --destructive: hsl(0 72% 60%);
+  --destructive-foreground: hsl(0 0% 100%);
+  --border: hsl(220 12% 24%);
+  --input: hsl(220 12% 30%);
+  --ring: hsl(153 55% 45%);
+  --chart-1: hsl(153 55% 50%);
+  --chart-2: hsl(38 92% 58%);
+  --chart-3: hsl(210 100% 62%);
+  --chart-4: hsl(0 72% 60%);
+  --chart-5: hsl(270 60% 68%);
+  --sidebar: hsl(220 16% 10%);
+  --sidebar-foreground: hsl(220 15% 92%);
+}
+
 @layer base {
   * {
     border-color: var(--color-border);
@@ -104,6 +141,7 @@
     font-family: 'Inter', system-ui, sans-serif;
     background-color: var(--color-background);
     color: var(--color-foreground);
+    transition: background-color 0.2s ease, color 0.2s ease;
   }
 }
 

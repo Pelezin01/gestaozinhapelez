@@ -1,5 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { Sun, Moon } from "lucide-react";
+import { useTema } from "@/lib/theme";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 import "@lovable.dev/cloud-auth-js/styles.css";
@@ -20,6 +22,7 @@ export const Route = createFileRoute("/auth")({
 
 function AuthPage() {
   const navigate = useNavigate();
+  const { alternar } = useTema();
   const modo = "entrar" as const;
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
@@ -47,8 +50,14 @@ function AuthPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4 text-foreground">
       <div className="w-full max-w-sm space-y-4 rounded-xl border border-border bg-card p-6">
-        <div>
+        <div className="flex items-start justify-between gap-3">
           <p className="text-xs uppercase tracking-widest text-primary">Gestão financeira</p>
+          <button type="button" onClick={alternar} aria-label="Alternar entre tema claro e escuro" className="shrink-0 rounded-lg border border-input p-2 text-muted-foreground hover:bg-muted hover:text-foreground">
+            <Sun size={16} className="dark:hidden" />
+            <Moon size={16} className="hidden dark:block" />
+          </button>
+        </div>
+        <div>
           <h1 className="font-display text-2xl font-bold">{modo === "entrar" ? "Entrar" : "Criar conta"}</h1>
           <p className="mt-1 text-sm text-muted-foreground">Entre para acessar o painel de gastos e lucros.</p>
         </div>
