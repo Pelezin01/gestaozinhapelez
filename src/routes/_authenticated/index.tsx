@@ -82,7 +82,7 @@ function Dashboard() {
   const [ready, setReady] = useState(false);
   const [periodo, setPeriodo] = useState<Periodo>("mes");
   const [personalizado, setPersonalizado] = useState<Intervalo>({ inicio: "", fim: "" });
-  const [modal, setModal] = useState<null | "venda" | "despesa">(null);
+  const [modal, setModal] = useState(false);
   const [aba, setAba] = useState<"painel" | "transacoes" | "contas" | "estoque" | "receber" | "marketing" | "categorias" | "pedidos">("painel");
   const [cats, setCats] = useState<Cats>({ receitas: CATS, despesas: TIPOS });
   const [catsOk, setCatsOk] = useState(false);
@@ -274,9 +274,8 @@ function Dashboard() {
           </div>
           <div className="flex flex-wrap gap-2">
             <DatePeriodFilter periodo={periodo} intervalo={intervalo} onChange={(p, custom) => { if (custom) setPersonalizado(custom); setPeriodo(p); }} />
-            <button onClick={() => setModal("venda")} className="inline-flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"><Plus size={16} />Venda</button>
+            <button onClick={() => setModal(true)} className="inline-flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"><Plus size={16} />Nova transação</button>
             <button onClick={sair} className="rounded-lg border border-input px-3 py-2 text-sm text-muted-foreground hover:text-foreground md:hidden" title={user?.email ?? ""}>Sair</button>
-            <button onClick={() => setModal("despesa")} className="inline-flex items-center gap-1 rounded-lg bg-secondary px-4 py-2 text-sm font-semibold hover:bg-muted"><Plus size={16} />Despesa</button>
           </div>
         </header>
 
@@ -400,13 +399,13 @@ function Dashboard() {
         </div>
       </div>
 
-      {modal && <Modal tipo={modal} onClose={() => setModal(null)} produtos={[...new Set(vendas.map((v) => v.produto))]}
+      {modal && <Modal onClose={() => setModal(false)} produtos={[...new Set(vendas.map((v) => v.produto))]}
         estoque={estoque} onVenda={(v, fiado) => {
           if (!fiado) setVendas((s) => [...s, v]);
           setEstoque((s) => s.map((e) => e.produto === v.produto ? { ...e, qtd: Math.max(0, e.qtd - v.qtd) } : e));
           if (fiado) setReceber((s) => [...s, { id: uid(), cliente: fiado.cliente, descricao: `${v.produto} ×${v.qtd}`, valor: v.qtd * v.preco, vencimento: fiado.vencimento, conta: v.conta,
             pagamentos: fiado.entrada > 0 ? [{ id: uid(), data: v.data, valor: Math.min(fiado.entrada, v.qtd * v.preco), conta: v.conta }] : [], venda: { produto: v.produto, categoria: v.categoria, qtd: v.qtd, preco: v.preco, custo: v.custo } }]);
-        }} onDespesa={(d) => setDespesas((s) => [...s, d])} />}
+        }} onDespesa={(d) => setDespesas((s) => [...s, d])} onTransf={(t) => setTransf((s) => [...s, t])} />}
     </div>
     </ContasCtx.Provider></CatsCtx.Provider>
   );
@@ -440,49 +439,81 @@ function Donut({ data }: { data: { name: string; value: number }[] }) {
   );
 }
 
-function Modal({ tipo, onClose, produtos, estoque, onVenda, onDespesa }: { tipo: "venda" | "despesa"; onClose: () => void; produtos: string[]; estoque: Estoque[]; onVenda: (v: Venda, fiado?: { cliente: string; vencimento: string; entrada: number }) => void; onDespesa: (d: Despesa) => void }) {
+function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf }: { onClose: () => void; produtos: string[]; estoque: Estoque[]; onVenda: (v: Venda, fiado?: { cliente: string; vencimento: string; entrada: number }) => void; onDespesa: (d: Despesa) => void; onTransf: (t: Transf) => void }) {
   const hoje = hojeLocal();
   const cats = useContext(CatsCtx);
-  const [fiado, setFiado] = useState(false);
-  const [sel, setSel] = useState<Estoque | undefined>();
+  const contas = useContext(ContasCtx);
+  const [tipo, setTipo] = useState<"receita" | "despesa" | "transferencia">("receita");
+  const [status, setStatus] = useState<"pago" | "pendente">("pago");
+  const [prodId, setProdId] = useState("");
+  const [qtd, setQtd] = useState("1");
+  const [erro, setErro] = useState("");
+  const [valorTxt, setValorTxt] = useState("");
+  const [valorManual, setValorManual] = useState(false);
+  const sel = estoque.find((x) => x.id === prodId);
+  // Total follows product price × quantity until the user types their own amount.
+  useEffect(() => { if (sel && !valorManual) setValorTxt(String(+(sel.preco * (Number(qtd) || 0)).toFixed(2))); }, [sel, qtd, valorManual]);
   const inp = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget); const g = (k: string) => String(f.get(k) ?? "");
-    if (tipo === "venda") onVenda({ id: uid(), data: g("data"), produto: g("produto"), categoria: g("categoria") as Categoria, qtd: Number(g("qtd")), preco: Number(g("preco")), custo: Number(g("custo")), conta: g("conta") },
-      fiado ? { cliente: g("cliente"), vencimento: g("vencimento"), entrada: Number(g("entrada") || 0) } : undefined);
-    else onDespesa({ id: uid(), data: g("data"), descricao: g("descricao"), tipo: g("tipo"), valor: Number(g("valor")), conta: g("conta") });
+    const valor = Number(g("valor"));
+    if (tipo === "transferencia") {
+      if (g("de") === g("para")) { setErro("Escolha contas diferentes."); return; }
+      onTransf({ id: uid(), data: g("data"), de: g("de"), para: g("para"), valor });
+    } else if (tipo === "despesa") {
+      onDespesa({ id: uid(), data: g("data"), descricao: g("descricao"), tipo: g("categoria"), valor, conta: g("conta") });
+    } else {
+      const q = Number(qtd) || 1;
+      const produto = sel?.produto || g("nome") || g("descricao") || "Receita";
+      // Registered products take their unit cost from the Produtos tab.
+      const custo = sel ? sel.custo : Number(g("custo") || 0);
+      onVenda({ id: uid(), data: g("data"), produto, categoria: g("categoria"), qtd: q, preco: valor / q, custo, conta: g("conta") },
+        status === "pendente" ? { cliente: g("cliente"), vencimento: g("vencimento"), entrada: Number(g("entrada") || 0) } : undefined);
+    }
     onClose();
   }
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm" onClick={onClose}>
-      <form onSubmit={submit} onClick={(e) => e.stopPropagation()} className="w-full max-w-md space-y-3 rounded-xl border border-border bg-card p-6">
-        <div className="flex items-center justify-between"><h3 className="font-display text-xl font-bold">Nova {tipo}</h3><button type="button" onClick={onClose}><X size={18} /></button></div>
-        <div className="grid grid-cols-2 gap-2">
-          <label className="block text-sm">Data<input name="data" type="date" defaultValue={hoje} required className={inp} /></label>
-          <label className="block text-sm">{tipo === "venda" ? "Entra na conta" : "Sai da conta"}<ContaSelect name="conta" /></label>
+      <form onSubmit={submit} onClick={(e) => e.stopPropagation()} className="max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-xl border border-border bg-card p-6">
+        <div className="flex items-center justify-between"><h3 className="font-display text-xl font-bold">Nova transação</h3><button type="button" aria-label="Fechar" onClick={onClose}><X size={18} /></button></div>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block text-sm">Tipo<select name="tipo" value={tipo} onChange={(e) => setTipo(e.target.value as typeof tipo)} className={inp}><option value="receita">Receita</option><option value="despesa">Despesa</option><option value="transferencia">Transferência</option></select></label>
+          {tipo === "receita" ? <label className="block text-sm">Status<select name="status" value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className={inp}><option value="pago">Pago</option><option value="pendente">Pendente (fiado)</option></select></label>
+            : <label className="block text-sm">Data<input name="data" type="date" defaultValue={hoje} required className={inp} /></label>}
         </div>
-        {tipo === "venda" ? (<>
-          <label className="block text-sm">Produto<input name="produto" list="prods" required className={inp} onChange={(e) => setSel(estoque.find((x) => x.produto === e.target.value))} /><datalist id="prods">{[...new Set([...estoque.map((x) => x.produto), ...produtos])].map((p) => <option key={p} value={p} />)}</datalist></label>
-          <label className="block text-sm">Categoria<select name="categoria" key={sel?.id ?? "n"} defaultValue={sel ? "Físico" : undefined} className={inp}>{cats.receitas.map((c) => <option key={c}>{c}</option>)}</select></label>
-          <div className="grid grid-cols-3 gap-2">
-            <label className="block text-sm">Qtd<input name="qtd" type="number" min="0" step="any" required className={inp} /></label>
-            <label className="block text-sm">Preço un.<input name="preco" key={"p" + (sel?.id ?? "")} defaultValue={sel?.preco} type="number" min="0" step="any" required className={inp} /></label>
-            <label className="block text-sm">Custo un.<input name="custo" key={"c" + (sel?.id ?? "")} defaultValue={sel?.custo} type="number" min="0" step="any" required className={inp} /></label>
+        {tipo !== "transferencia" && <label className="block text-sm">Descrição<input name="descricao" required={tipo === "despesa"} placeholder={tipo === "receita" ? "Ex: Venda produto A" : "Ex: Aluguel"} className={inp} /></label>}
+        {tipo === "receita" && <>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2 text-sm">Produto
+              <select aria-label="Produto" value={prodId} onChange={(e) => { setProdId(e.target.value); setValorManual(false); }} className={inp}><option value="">Sem produto</option>{estoque.map((x) => <option key={x.id} value={x.id}>{x.produto} ({x.qtd} un.)</option>)}</select>
+              {!sel && <><input name="nome" list="prods" placeholder="Ou digite o nome" className={inp} /><datalist id="prods">{produtos.map((p) => <option key={p} value={p} />)}</datalist></>}
+            </div>
+            <label className="block text-sm">Quantidade<input name="qtd" type="number" min="0.01" step="any" required value={qtd} onChange={(e) => setQtd(e.target.value)} className={inp} /></label>
           </div>
-          {sel && <p className="text-xs text-muted-foreground">Em estoque: {sel.qtd} un.</p>}
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={fiado} onChange={(e) => setFiado(e.target.checked)} />Venda no fiado (a receber)</label>
-          {fiado && <div className="grid grid-cols-3 gap-2">
-            <label className="block text-sm">Cliente<input name="cliente" required className={inp} /></label>
-            <label className="block text-sm">Vencimento<input name="vencimento" type="date" required className={inp} /></label>
-            <label className="block text-sm">Entrada paga<input name="entrada" type="number" min="0" step="any" defaultValue={0} className={inp} /></label>
-          </div>}
-        </>) : (<>
-          <label className="block text-sm">Descrição<input name="descricao" required className={inp} /></label>
-          <label className="block text-sm">Tipo<select name="tipo" className={inp}>{cats.despesas.map((c) => <option key={c}>{c}</option>)}</select></label>
-          <label className="block text-sm">Valor (R$)<input name="valor" type="number" min="0" step="any" required className={inp} /></label>
-        </>)}
-        <button className="w-full rounded-lg bg-primary py-2 font-semibold text-primary-foreground hover:opacity-90">Salvar</button>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block text-sm">Valor total (R$)<input name="valor" value={valorTxt} onChange={(e) => { setValorTxt(e.target.value); setValorManual(true); }} type="number" min="0" step="any" required placeholder="0,00" className={inp} /></label>
+            <label className="block text-sm">Data<input name="data" type="date" defaultValue={hoje} required className={inp} /></label>
+          </div>
+          {sel ? <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">Custo calculado pela aba Produtos: <b className="text-foreground">{brl(sel.custo * (Number(qtd) || 0))}</b> ({brl(sel.custo)} por un.) · Em estoque: {sel.qtd} un.</p>
+            : <label className="block text-sm">Custo por unidade (R$)<input name="custo" type="number" min="0" step="any" defaultValue={0} className={inp} /></label>}
+        </>}
+        {tipo === "despesa" && <label className="block text-sm">Valor (R$)<input name="valor" type="number" min="0" step="any" required placeholder="0,00" className={inp} /></label>}
+        {tipo === "transferencia" ? <div className="grid grid-cols-2 gap-3">
+          <label className="block text-sm">De<ContaSelect name="de" /></label>
+          <label className="block text-sm">Para<ContaSelect name="para" defaultValue={contas[1]?.id} /></label>
+          <label className="col-span-2 block text-sm">Valor (R$)<input name="valor" type="number" min="0.01" step="any" required placeholder="0,00" className={inp} /></label>
+        </div> : <div className="grid grid-cols-2 gap-3">
+          <label className="block text-sm">Categoria<select name="categoria" key={tipo + (sel ? "f" : "")} defaultValue={tipo === "receita" && sel ? "Físico" : undefined} className={inp}>{(tipo === "receita" ? cats.receitas : cats.despesas).map((c) => <option key={c}>{c}</option>)}</select></label>
+          <label className="block text-sm">Conta<ContaSelect name="conta" /></label>
+        </div>}
+        {tipo === "receita" && status === "pendente" && <div className="grid grid-cols-3 gap-2">
+          <label className="block text-sm">Cliente<input name="cliente" required className={inp} /></label>
+          <label className="block text-sm">Vencimento<input name="vencimento" type="date" required className={inp} /></label>
+          <label className="block text-sm">Entrada paga<input name="entrada" type="number" min="0" step="any" defaultValue={0} className={inp} /></label>
+        </div>}
+        {erro && <p className="text-sm text-destructive">{erro}</p>}
+        <button className="w-full rounded-lg bg-primary py-2 font-semibold text-primary-foreground hover:opacity-90">Salvar transação</button>
       </form>
     </div>
   );
