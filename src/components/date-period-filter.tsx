@@ -18,7 +18,7 @@ export function DatePeriodFilter({ periodo, intervalo, onChange }: { periodo: Pe
     <PopoverContent align="start" className={custom ? "w-auto max-w-[calc(100vw-2rem)] p-0" : "w-44 p-1"}>
       {custom ? <div className="pointer-events-auto">
         <div className="flex items-center gap-2 border-b border-border p-2"><Button variant="ghost" size="icon" aria-label="Voltar aos períodos" onClick={() => setCustom(false)}><ArrowLeft /></Button><span className="text-sm font-medium">Personalizado</span></div>
-        <Calendar mode="range" locale={ptBR} selected={range} onSelect={setRange} defaultMonth={range?.from} className="pointer-events-auto p-3" />
+        <Calendar mode="range" locale={ptBR} selected={range} onSelect={setRange} defaultMonth={range?.from ?? parseISO(intervalo.inicio)} className="pointer-events-auto p-3" />
         <div className="space-y-2 border-t border-border p-3">
           <p className="text-xs text-muted-foreground">{range?.from ? format(range.from, "dd/MM/yyyy") : "Data inicial"} – {range?.to ? format(range.to, "dd/MM/yyyy") : "Data final"}</p>
           <Button className="w-full" disabled={!range?.from || !range?.to} onClick={() => {
