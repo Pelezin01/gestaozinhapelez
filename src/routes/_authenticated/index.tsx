@@ -4,7 +4,7 @@ import { Sparkles } from "lucide-react";
 import { gerarResumoSemanal } from "@/lib/marketing-summary.functions";
 import { Button } from "@/components/ui/button";
 import { criarRetirada, movimentoDespesa, PRO_LABORE, type Despesa } from "@/lib/partner-withdrawals";
-import { carregarFinanceiro } from "@/lib/financial-storage";
+import { carregarFinanceiro, limparEstoqueExemplo, LIMPEZA_EXEMPLOS } from "@/lib/financial-storage";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
@@ -140,13 +140,16 @@ function Dashboard() {
   const [receber, setReceber] = useState<Receber[]>([]);
   useEffect(() => {
     const raw = localStorage.getItem(KEY2);
-    if (raw) { const d = JSON.parse(raw); setEstoque(d.estoque); setReceber(d.receber.map((x: Receber & { pago?: boolean }) => ({ ...x, pagamentos: x.pagamentos ?? (x.pago ? [{ id: uid(), data: x.vencimento, valor: x.valor }] : []) }))); }
+    if (raw) { const d = JSON.parse(raw); const limpar = !localStorage.getItem(LIMPEZA_EXEMPLOS + "-estoque"); if (limpar) { localStorage.setItem(KEY2 + "-backup-antes-limpeza", raw); d.estoque = limparEstoqueExemplo<Estoque>(d.estoque); localStorage.setItem(KEY2, JSON.stringify(d)); localStorage.setItem(LIMPEZA_EXEMPLOS + "-estoque", "1"); } setEstoque(d.estoque); setReceber(d.receber.map((x: Receber & { pago?: boolean }) => ({ ...x, pagamentos: x.pagamentos ?? (x.pago ? [{ id: uid(), data: x.vencimento, valor: x.valor }] : []) }))); }
   }, []);
   useEffect(() => { if (ready) localStorage.setItem(KEY2, JSON.stringify({ estoque, receber })); }, [estoque, receber, ready]);
 
   useEffect(() => {
     const raw = localStorage.getItem(KEY);
-    const d = carregarFinanceiro<Venda, Despesa>(raw);
+    const limpar = !localStorage.getItem(LIMPEZA_EXEMPLOS);
+    if (limpar && raw) localStorage.setItem(KEY + "-backup-antes-limpeza", raw);
+    const d = carregarFinanceiro<Venda, Despesa>(raw, limpar);
+    if (limpar) { localStorage.setItem(KEY, JSON.stringify(d)); localStorage.setItem(LIMPEZA_EXEMPLOS, "1"); }
     setVendas(d.vendas); setDespesas(d.despesas); setReady(true);
   }, []);
   useEffect(() => { if (ready) localStorage.setItem(KEY, JSON.stringify({ vendas, despesas })); }, [vendas, despesas, ready]);
