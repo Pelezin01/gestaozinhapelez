@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carregarFinanceiro } from "@/lib/financial-storage";
+import { carregarFinanceiro, limparEstoqueExemplo } from "@/lib/financial-storage";
 
 describe("Dados financeiros sem exemplos", () => {
   it("inicia sem vendas e despesas quando não existem dados salvos", () => {
@@ -12,5 +12,22 @@ describe("Dados financeiros sem exemplos", () => {
       despesas: [{ id: "real-2", descricao: "Aluguel escritório", valor: 1500 }, { id: "real-3", tipo: "pro labore", valor: 300, conta: "banco" }],
     };
     expect(carregarFinanceiro(JSON.stringify(dados))).toEqual(dados);
+  });
+  it("remove todos os exemplos confirmados e preserva lançamentos reais e pro labore", () => {
+    const vendaReal = { produto: "Velas", conta: "banco" };
+    const retirada = { descricao: "pro labore · Ana", conta: "banco", valor: 300 };
+    const dados = {
+      vendas: ["Venda de Dólar (USD)", "Curso Online", "E-book", "Fone Bluetooth", "Smartwatch", "Consultoria"].map((produto) => ({ produto })).concat([vendaReal]),
+      despesas: ["Anúncios", "Aluguel escritório", "Softwares", "Impostos (Simples)"].map((descricao) => ({ descricao })).concat([retirada]),
+    };
+    expect(carregarFinanceiro(JSON.stringify(dados), true)).toEqual({ vendas: [vendaReal], despesas: [retirada] });
+  });
+  it("preserva registros com conta mesmo quando usam os nomes dos exemplos", () => {
+    const dados = { vendas: [{ produto: "Curso Online", conta: "banco" }], despesas: [{ descricao: "Anúncios", conta: "banco" }] };
+    expect(carregarFinanceiro(JSON.stringify(dados), true)).toEqual(dados);
+  });
+  it("remove estoque de exemplo e preserva produtos reais", () => {
+    const real = { produto: "Vela", custo: 10, preco: 30 };
+    expect(limparEstoqueExemplo([{ produto: "Fone Bluetooth", custo: 92, preco: 189 }, { produto: "Smartwatch", custo: 210, preco: 349 }, real])).toEqual([real]);
   });
 });
