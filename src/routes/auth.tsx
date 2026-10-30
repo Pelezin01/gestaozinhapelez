@@ -31,16 +31,9 @@ function AuthPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setErro(""); setMsg(""); setLoading(true);
-    if (modo === "entrar") {
-      const { error } = await supabase.auth.signInWithPassword({ email, password: senha });
-      if (error) setErro(error.message === "Invalid login credentials" ? "E-mail ou senha incorretos." : error.message);
-      else navigate({ to: "/" });
-    } else if (false) {
-      const { data, error } = await supabase.auth.signUp({ email, password: senha, options: { emailRedirectTo: window.location.origin } });
-      if (error) setErro(error.message);
-      else if (data.session) navigate({ to: "/" });
-      else setMsg("Conta criada! Confirme pelo link enviado ao seu e-mail.");
-    }
+    const { error } = await supabase.auth.signInWithPassword({ email, password: senha });
+    if (error) setErro(error.message === "Invalid login credentials" ? "E-mail ou senha incorretos." : error.message);
+    else navigate({ to: "/" });
     setLoading(false);
   }
   async function social(p: "google" | "lovable") {
