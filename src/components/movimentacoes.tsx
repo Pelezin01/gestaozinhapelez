@@ -49,7 +49,7 @@ export function MovimentacoesTab({ vendas, despesas }: { vendas: MovVenda[]; des
         ))}
       </div>
       <div className="overflow-x-auto rounded-xl border border-border bg-card">
-        <table className="w-full text-xs sm:text-sm">
+        <table className="w-full text-[11px] sm:text-sm">
           <thead className="text-left text-xs uppercase text-muted-foreground"><tr className="border-b border-border">
             <th className="p-1.5 sm:p-3">Data</th><th className="p-1.5 sm:p-3">Movimentação</th><th className="hidden p-1.5 sm:table-cell sm:p-3">Tipo</th><th className="p-1.5 text-right sm:p-3"><span className="sm:hidden">Valor</span><span className="hidden sm:inline">Valor movimentado</span></th><th className="p-1.5 text-right sm:p-3">Lucro</th><th className="p-1.5 text-right sm:p-3">Margem</th>
           </tr></thead>
