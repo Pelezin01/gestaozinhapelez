@@ -13,3 +13,24 @@ describe("sincronização com a conta", () => {
     expect(sincroniza("painel-financeiro-v1")).toBe(true);
   });
 });
+
+import { mesclar } from "@/lib/cloud-sync";
+describe("lançar em dois aparelhos ao mesmo tempo", () => {
+  const v = (id: string) => ({ id, valor: 10 });
+  const base = { vendas: [v("a")], despesas: [] };
+  it("mantém o lançamento do celular e o do computador", () => {
+    const nuvem = { vendas: [v("a"), v("cel")], despesas: [] };
+    const local = { vendas: [v("a"), v("pc")], despesas: [] };
+    expect((mesclar(base, nuvem, local) as typeof base).vendas.map((x) => x.id).sort()).toEqual(["a", "cel", "pc"]);
+  });
+  it("um lançamento apagado no outro aparelho continua apagado", () => {
+    const nuvem = { vendas: [], despesas: [] };
+    const local = { vendas: [v("a"), v("pc")], despesas: [] };
+    expect((mesclar(base, nuvem, local) as typeof base).vendas.map((x) => x.id)).toEqual(["pc"]);
+  });
+  it("um lançamento apagado neste aparelho não volta", () => {
+    const nuvem = { vendas: [v("a"), v("cel")], despesas: [] };
+    const local = { vendas: [], despesas: [] };
+    expect((mesclar(base, nuvem, local) as typeof base).vendas.map((x) => x.id)).toEqual(["cel"]);
+  });
+});
