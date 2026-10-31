@@ -3,7 +3,7 @@ import { movimentacoes, totaisMov, margemDe, ROTULO_OPERACAO, type Mov, type Mov
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dt = (d: string) => d.split("-").reverse().join("/");
-const pct = (n: number) => `${(n * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%";
+const pct = (n: number) => (n * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%";
 const ROTULO = { venda: "Venda", direto: "Direto ao fornecedor", despesa: "Despesa" } as const;
 const FILTROS: { valor: Operacao | "all"; rotulo: string }[] = [
   { valor: "all", rotulo: "Todas" },
