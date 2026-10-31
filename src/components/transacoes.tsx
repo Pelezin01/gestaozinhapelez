@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import type { Despesa } from "@/lib/partner-withdrawals";
 import { comFormasUsadas } from "@/lib/payment-methods";
 
-export type TxVenda = { id: string; data: string; produto: string; categoria: string; qtd: number; preco: number; custo: number; conta?: string | undefined; forma?: string | undefined };
+export type TxVenda = { id: string; data: string; produto: string; categoria: string; qtd: number; preco: number; custo: number; conta?: string | undefined; forma?: string | undefined; obs?: string | undefined };
 export type TxTransf = { id: string; data: string; de: string; para: string; valor: number };
 type Conta = { id: string; nome: string };
 
@@ -33,7 +33,7 @@ export function TransacoesTab(props: {
   const [editV, setEditV] = useState<TxVenda | null>(null);
   const [editD, setEditD] = useState<Despesa | null>(null);
 
-  const v2l = (v: TxVenda, origem: Linha["origem"]): Linha => ({ id: v.id, data: v.data, descricao: v.produto, categoria: v.categoria, conta: v.conta || props.contaPadrao, valor: v.qtd * v.preco, tipo: "receita", origem, qtd: v.qtd, forma: v.forma });
+  const v2l = (v: TxVenda, origem: Linha["origem"]): Linha => ({ id: v.id, data: v.data, descricao: v.obs ? `${v.produto} · ${v.obs}` : v.produto, categoria: v.categoria, conta: v.conta || props.contaPadrao, valor: v.qtd * v.preco, tipo: "receita", origem, qtd: v.qtd, forma: v.forma });
   const d2l = (d: Despesa, origem: Linha["origem"]): Linha => ({ id: d.id, data: d.data, descricao: d.descricao, categoria: d.tipo, conta: d.conta || props.contaPadrao, valor: d.valor, tipo: "despesa", origem, forma: d.forma });
   const todas: Linha[] = [
     ...props.vendas.map((v) => v2l(v, "venda")), ...props.recebidas.map((v) => v2l(v, "fiado")), ...props.vendasMkt.map((v) => v2l(v, "marketing")),
