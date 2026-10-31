@@ -51,7 +51,7 @@ export function BotoesRelatoriosContas({ resumo, hoje }: { resumo: ResumoConta[]
                 <div className="mt-3 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
                   <div className="rounded-lg bg-muted p-2"><p className="text-[10px] uppercase text-muted-foreground">Saldo inicial</p><p className="text-sm font-semibold">{brl(f.inicial)}</p></div>
                   <div className="rounded-lg bg-primary/10 p-2"><p className="text-[10px] uppercase text-muted-foreground">Entradas</p><p className="text-sm font-semibold text-primary">+{brl(f.entradas)}</p></div>
-                  <div className="rounded-lg bg-destructive/10 p-2"><p className="text-[10px] uppercase text-muted-foreground">Saídas</p><p className="text-sm font-semibold text-destructive">-{brl(f.saidas)}</p></div>
+                  <div className="rounded-lg bg-destructive/10 p-2"><p className="text-[10px] uppercase text-muted-foreground">Saídas</p><p className="text-sm font-semibold text-destructive">-{brl(Math.abs(f.saidas))}</p></div>
                   <div className="rounded-lg bg-muted p-2"><p className="text-[10px] uppercase text-muted-foreground">Variação</p><p className="text-sm font-semibold">{sinal(f.variacao)}</p></div>
                 </div>
               </div>
