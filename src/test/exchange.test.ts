@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { criarCambio } from "@/lib/exchange";
+import { criarCambio, criarCambioDireto } from "@/lib/exchange";
 import { COMPRA } from "@/lib/financial-storage";
 import { movimentosDeContas, resumoDeContas, saldoTotal } from "@/lib/account-balances";
 
@@ -20,5 +20,21 @@ describe("operação de câmbio", () => {
     const contas = [{ id: "banco", nome: "Banco", tipo: "Banco", inicial: 0 }];
     const movs = movimentosDeContas({ contas, vendas: [op.venda], despesas: [op.despesa], transf: [] });
     expect(saldoTotal(resumoDeContas(contas, movs, []))).toBeCloseTo(100);
+  });
+});
+
+describe("câmbio direto ao fornecedor", () => {
+  const d = criarCambioDireto({ data: "2026-10-31", dolares: 1000, compra: 5.32, venda: 5.42, conta: "banco" }, id);
+  it("só o spread de R$ 100 entra na conta e no lucro", () => {
+    expect(d.spread).toBe(100);
+    const contas = [{ id: "banco", nome: "Banco", tipo: "Banco", inicial: 0 }];
+    const movs = movimentosDeContas({ contas, vendas: [d.venda], despesas: [], transf: [] });
+    expect(saldoTotal(resumoDeContas(contas, movs, []))).toBeCloseTo(100);
+    expect(d.venda.qtd * (d.venda.preco - d.venda.custo)).toBeCloseTo(100);
+  });
+  it("guarda quantidade e cotações", () => {
+    expect(d.venda.qtd).toBe(1000);
+    expect(d.venda.obs).toContain("5,32");
+    expect(d.venda.obs).toContain("5,42");
   });
 });

@@ -10,7 +10,7 @@ import { TransacoesTab } from "@/components/transacoes";
 import Pedidos from "@/components/pedidos/Pedidos";
 import { usePurchaseOrders } from "@/hooks/usePurchaseOrders";
 import { reconciliarEstoque } from "@/lib/order-stock";
-import { criarCambio } from "@/lib/exchange";
+import { criarCambio, criarCambioDireto } from "@/lib/exchange";
 import { carregarFinanceiro, limparEstoqueExemplo, LIMPEZA_EXEMPLOS, COMPRA, RECLASSIFICA_COMPRAS, reclassificarCompras } from "@/lib/financial-storage";
 import { FORMAS_KEY, FORMAS_PADRAO, carregarFormas } from "@/lib/payment-methods";
 import { DatePeriodFilter } from "@/components/date-period-filter";
@@ -59,7 +59,7 @@ function FormaSelect(props: { name?: string; value?: string; defaultValue?: stri
   const formas = useContext(FormasCtx);
   return <select name={props.name} value={props.value} defaultValue={props.defaultValue} onChange={(e) => props.onChange?.(e.target.value)} className={props.className ?? "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"}>{formas.map((f) => <option key={f}>{f}</option>)}</select>;
 }
-type Venda = { id: string; data: string; produto: string; categoria: Categoria; qtd: number; preco: number; custo: number; conta?: string | undefined; forma?: string | undefined };
+type Venda = { id: string; data: string; produto: string; categoria: Categoria; qtd: number; preco: number; custo: number; conta?: string | undefined; forma?: string | undefined; obs?: string | undefined };
 type Estoque = { id: string; produto: string; qtd: number; custo: number; preco: number; minimo?: number | undefined; sku?: string | undefined };
 type Pagamento = { id: string; data: string; valor: number; conta?: string | undefined; forma?: string | undefined };
 type Receber = { id: string; cliente: string; descricao: string; valor: number; vencimento: string; pagamentos: Pagamento[]; conta?: string | undefined; forma?: string | undefined;
@@ -465,6 +465,7 @@ function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf }: { o
   const contas = useContext(ContasCtx);
   const [tipo, setTipo] = useState<"receita" | "despesa" | "transferencia" | "cambio">("receita");
   const [cb, setCb] = useState({ dolares: "", compra: "", venda: "" });
+  const [direto, setDireto] = useState(false);
   const spread = (Number(cb.dolares) || 0) * ((Number(cb.venda) || 0) - (Number(cb.compra) || 0));
   const [status, setStatus] = useState<"pago" | "pendente">("pago");
   const [prodId, setProdId] = useState("");
@@ -483,6 +484,7 @@ function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf }: { o
     if (tipo === "cambio") {
       const dolares = Number(cb.dolares), compra = Number(cb.compra), venda = Number(cb.venda);
       if (!(dolares > 0 && compra > 0 && venda > 0)) { setErro("Preencha dólares e cotações."); return; }
+      if (direto) { onVenda(criarCambioDireto({ data: g("data"), dolares, compra, venda, conta: g("entrada_conta"), forma: g("forma") || undefined }, uid).venda); onClose(); return; }
       const op = criarCambio({ data: g("data"), dolares, compra, venda, contaEntrada: g("entrada_conta"), contaRepasse: g("repasse_conta"), forma: g("forma") || undefined }, uid);
       onVenda(op.venda); onDespesa(op.despesa);
     } else if (tipo === "transferencia") {
@@ -515,13 +517,15 @@ function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf }: { o
             <label className="block text-sm">Cotação compra<input type="number" min="0.0001" step="any" required placeholder="5,42" value={cb.compra} onChange={(e) => setCb({ ...cb, compra: e.target.value })} className={inp} /></label>
             <label className="block text-sm">Cotação venda<input type="number" min="0.0001" step="any" required placeholder="5,52" value={cb.venda} onChange={(e) => setCb({ ...cb, venda: e.target.value })} className={inp} /></label>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={direto} onChange={(e) => setDireto(e.target.checked)} />Cliente pagou direto ao fornecedor</label>
+          {direto ? <label className="block text-sm">Spread entra na conta<ContaSelect name="entrada_conta" /></label> : <div className="grid grid-cols-2 gap-3">
             <label className="block text-sm">Cliente paga na conta<ContaSelect name="entrada_conta" /></label>
             <label className="block text-sm">Repasse sai da conta<ContaSelect name="repasse_conta" /></label>
-          </div>
+          </div>}
           <div className="space-y-1 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+            {direto ? <p>Só o spread entra na sua conta. Cliente pagou {brl((Number(cb.dolares) || 0) * (Number(cb.venda) || 0))} direto ao fornecedor.</p> : <>
             <p>Entrada do cliente: <b className="text-foreground">{brl((Number(cb.dolares) || 0) * (Number(cb.venda) || 0))}</b></p>
-            <p>Repasse ao vendedor: <b className="text-foreground">{brl((Number(cb.dolares) || 0) * (Number(cb.compra) || 0))}</b></p>
+            <p>Repasse ao vendedor: <b className="text-foreground">{brl((Number(cb.dolares) || 0) * (Number(cb.compra) || 0))}</b></p></>}
             <p>Seu lucro (spread): <b className={spread >= 0 ? "text-primary" : "text-destructive"}>{brl(spread)}</b></p>
           </div>
         </>}
