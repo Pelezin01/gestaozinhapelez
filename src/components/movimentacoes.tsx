@@ -49,21 +49,21 @@ export function MovimentacoesTab({ vendas, despesas }: { vendas: MovVenda[]; des
         ))}
       </div>
       <div className="overflow-x-auto rounded-xl border border-border bg-card">
-        <table className="w-full text-sm">
+        <table className="w-full text-xs sm:text-sm">
           <thead className="text-left text-xs uppercase text-muted-foreground"><tr className="border-b border-border">
-            <th className="p-3">Data</th><th className="p-3">Movimentação</th><th className="p-3">Tipo</th><th className="p-3 text-right">Valor movimentado</th><th className="p-3 text-right">Lucro</th><th className="p-3 text-right">Margem</th>
+            <th className="p-2 sm:p-3">Data</th><th className="p-2 sm:p-3">Movimentação</th><th className="hidden p-2 sm:table-cell sm:p-3">Tipo</th><th className="p-2 text-right sm:p-3">Valor movimentado</th><th className="p-2 text-right sm:p-3">Lucro</th><th className="p-2 text-right sm:p-3">Margem</th>
           </tr></thead>
           <tbody>
             {ms.map((m) => {
               const mg = margemDe(m);
               return (
                 <tr key={m.id} className="border-b border-border last:border-0">
-                  <td className="whitespace-nowrap p-3">{dt(m.data)}</td>
-                  <td className="p-3">{m.descricao}</td>
-                  <td className="whitespace-nowrap p-3 text-muted-foreground">{rotuloLinha(m)}</td>
-                  <td className="whitespace-nowrap p-3 text-right">{brl(m.volume)}</td>
-                  <td className={`whitespace-nowrap p-3 text-right font-semibold ${m.lucro >= 0 ? "text-primary" : "text-destructive"}`}>{brl(m.lucro)}</td>
-                  <td className={`whitespace-nowrap p-3 text-right ${mg === null ? "text-muted-foreground" : mg >= 0 ? "text-primary" : "text-destructive"}`}>{mg === null ? "—" : pct(mg)}</td>
+                  <td className="whitespace-nowrap p-2 sm:p-3">{dt(m.data)}</td>
+                  <td className="p-2 sm:p-3"><span className="block max-w-[38vw] truncate sm:max-w-none" title={m.descricao}>{m.descricao}</span></td>
+                  <td className="hidden whitespace-nowrap p-2 text-muted-foreground sm:table-cell sm:p-3">{rotuloLinha(m)}</td>
+                  <td className="whitespace-nowrap p-2 text-right sm:p-3">{brl(m.volume)}</td>
+                  <td className={`whitespace-nowrap p-2 text-right font-semibold sm:p-3 ${m.lucro >= 0 ? "text-primary" : "text-destructive"}`}>{brl(m.lucro)}</td>
+                  <td className={`whitespace-nowrap p-2 text-right sm:p-3 ${mg === null ? "text-muted-foreground" : mg >= 0 ? "text-primary" : "text-destructive"}`}>{mg === null ? "—" : pct(mg)}</td>
                 </tr>
               );
             })}
