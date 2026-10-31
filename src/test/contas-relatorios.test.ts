@@ -11,17 +11,17 @@ const contas = [caixa, banco];
 
 describe("exibição das saídas no fechamento", () => {
   it("mostra exatamente R$ 0,00 quando não saiu nada", () => {
-    expect(saidaBRL(0)).toBe("R$ 0,00");
+    expect(texto(0)).toBe("R$ 0,00");
   });
 
   it("não repete o sinal de menos quando o valor já vem negativo", () => {
-    expect(saidaBRL(-300)).toBe("-R$ 300,00");
-    expect(saidaBRL(300)).toBe("-R$ 300,00");
+    expect(texto(-300)).toBe("-R$ 300,00");
+    expect(texto(300)).toBe("-R$ 300,00");
   });
 
   it("trata centavos de arredondamento como saída zero", () => {
-    expect(saidaBRL(0.001)).toBe("R$ 0,00");
-    expect(saidaBRL(-0.004)).toBe("R$ 0,00");
+    expect(texto(0.001)).toBe("R$ 0,00");
+    expect(texto(-0.004)).toBe("R$ 0,00");
   });
 
   it("um dia só com entradas fecha com saída R$ 0,00 e saldo somando a entrada", () => {
@@ -35,9 +35,9 @@ describe("exibição das saídas no fechamento", () => {
     const c = fech.find((f) => f.conta.id === "caixa")!;
     const b = fech.find((f) => f.conta.id === "banco")!;
     expect(c.saidas).toBe(0);
-    expect(saidaBRL(c.saidas)).toBe("R$ 0,00");
+    expect(texto(c.saidas)).toBe("R$ 0,00");
     expect(b.saidas).toBe(0);
-    expect(saidaBRL(b.saidas)).toBe("R$ 0,00");
+    expect(texto(b.saidas)).toBe("R$ 0,00");
     expect(b.inicial).toBe(6000);
     expect(b.entradas).toBe(200);
     expect(b.final).toBe(6200);
@@ -54,7 +54,7 @@ describe("exibição das saídas no fechamento", () => {
     const fech = fechamentoDoDia(resumoDeContas(contas, movs, []), "2026-10-31");
     const c = fech.find((f) => f.conta.id === "caixa")!;
     expect(c.saidas).toBe(50);
-    expect(saidaBRL(c.saidas)).toBe("-R$ 50,00");
+    expect(texto(c.saidas)).toBe("-R$ 50,00");
     expect(c.final).toBe(950);
     expect(c.variacao).toBe(-50);
   });
