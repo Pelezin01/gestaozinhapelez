@@ -14,7 +14,7 @@ export function criarCambio(c: Cambio, id: () => string) {
 export function criarCambioDireto(c: { data: string; dolares: number; compra: number; venda: number; conta: string; forma?: string | undefined }, id: () => string) {
   const spread = +(c.dolares * (c.venda - c.compra)).toFixed(2);
   const fmt = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 4 });
-  const venda = { id: id(), data: c.data, produto: "Dólar (USD)", categoria: "Dólar", qtd: c.dolares, preco: spread / c.dolares, custo: 0, conta: c.conta, forma: c.forma,
+  const venda = { id: id(), data: c.data, produto: "Dólar (USD)", categoria: "Dólar", qtd: c.dolares, preco: spread / c.dolares, custo: 0, conta: c.conta, forma: c.forma, bruto: +(c.dolares * c.venda).toFixed(2),
     obs: `Direto ao fornecedor: US$ ${fmt(c.dolares)} · compra ${fmt(c.compra)} · venda ${fmt(c.venda)}` };
   return { venda, spread };
 }

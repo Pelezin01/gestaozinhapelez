@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { criarRetirada, PRO_LABORE, type Despesa } from "@/lib/partner-withdrawals";
 import { ProdutosTab } from "@/components/produtos";
 import { TransacoesTab } from "@/components/transacoes";
+import { MovimentacoesTab } from "@/components/movimentacoes";
 import Pedidos from "@/components/pedidos/Pedidos";
 import { usePurchaseOrders } from "@/hooks/usePurchaseOrders";
 import { reconciliarEstoque } from "@/lib/order-stock";
@@ -59,7 +60,7 @@ function FormaSelect(props: { name?: string; value?: string; defaultValue?: stri
   const formas = useContext(FormasCtx);
   return <select name={props.name} value={props.value} defaultValue={props.defaultValue} onChange={(e) => props.onChange?.(e.target.value)} className={props.className ?? "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"}>{formas.map((f) => <option key={f}>{f}</option>)}</select>;
 }
-type Venda = { id: string; data: string; produto: string; categoria: Categoria; qtd: number; preco: number; custo: number; conta?: string | undefined; forma?: string | undefined; obs?: string | undefined };
+type Venda = { id: string; data: string; produto: string; categoria: Categoria; qtd: number; preco: number; custo: number; conta?: string | undefined; forma?: string | undefined; obs?: string | undefined; bruto?: number | undefined };
 type Estoque = { id: string; produto: string; qtd: number; custo: number; preco: number; minimo?: number | undefined; sku?: string | undefined };
 type Pagamento = { id: string; data: string; valor: number; conta?: string | undefined; forma?: string | undefined };
 type Receber = { id: string; cliente: string; descricao: string; valor: number; vencimento: string; pagamentos: Pagamento[]; conta?: string | undefined; forma?: string | undefined;
@@ -91,7 +92,7 @@ function Dashboard() {
   const [periodo, setPeriodo] = useState<Periodo>("mes");
   const [personalizado, setPersonalizado] = useState<Intervalo>({ inicio: "", fim: "" });
   const [modal, setModal] = useState(false);
-  const [aba, setAba] = useState<"painel" | "transacoes" | "contas" | "estoque" | "receber" | "marketing" | "categorias" | "pedidos">("painel");
+  const [aba, setAba] = useState<"painel" | "movimentacoes" | "transacoes" | "contas" | "estoque" | "receber" | "marketing" | "categorias" | "pedidos">("painel");
   const [cats, setCats] = useState<Cats>({ receitas: CATS, despesas: TIPOS });
   const [catsOk, setCatsOk] = useState(false);
   useEffect(() => { const r = localStorage.getItem(KEY5); if (r) setCats(JSON.parse(r)); setCatsOk(true); }, []);
@@ -247,6 +248,7 @@ function Dashboard() {
   const sair = async () => { await supabase.auth.signOut(); navigate({ to: "/auth", replace: true }); };
   const secoes = [
     ["painel", "Painel", LayoutDashboard],
+    ["movimentacoes", "Movimentações", Repeat],
     ["transacoes", "Transações", ArrowLeftRight],
     ["contas", "Contas", Wallet],
     ["estoque", "Produtos", Package],
@@ -299,6 +301,7 @@ function Dashboard() {
           </div>
         </header>
 
+        {aba === "movimentacoes" && <MovimentacoesTab vendas={V} despesas={D} />}
         {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} despesas={todasD} resumo={resumoContas} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={(id) => setDespesas((s) => s.filter((d) => d.id !== id))} />}
         {aba === "estoque" && <ProdutosTab itens={estoque} setItens={setEstoque} contas={contas} formas={formas} hoje={hojeLocal} compra={COMPRA} onCompra={(d) => setDespesas((x) => [d, ...x])} />}
         {aba === "transacoes" && <TransacoesTab vendas={vendas} recebidas={vendasRecebidas} vendasMkt={vendasMkt} despesas={despesas} despMkt={despMkt} transf={transf}
