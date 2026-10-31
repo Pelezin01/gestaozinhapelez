@@ -61,9 +61,9 @@ export function MovimentacoesTab({ vendas, despesas }: { vendas: MovVenda[]; des
                   <td className="whitespace-nowrap p-1.5 sm:p-3"><span className="sm:hidden">{m.data.slice(8, 10)}/{m.data.slice(5, 7)}</span><span className="hidden sm:inline">{dt(m.data)}</span></td>
                   <td className="p-1.5 sm:p-3"><span className="block max-w-[26vw] truncate sm:max-w-[42ch]" title={m.descricao}>{m.descricao}</span></td>
                   <td className="hidden whitespace-nowrap p-2 text-muted-foreground sm:table-cell sm:p-3">{rotuloLinha(m)}</td>
-                  <td className="whitespace-nowrap p-2 text-right sm:p-3">{brl(m.volume)}</td>
-                  <td className={`whitespace-nowrap p-2 text-right font-semibold sm:p-3 ${m.lucro >= 0 ? "text-primary" : "text-destructive"}`}>{brl(m.lucro)}</td>
-                  <td className={`whitespace-nowrap p-2 text-right sm:p-3 ${mg === null ? "text-muted-foreground" : mg >= 0 ? "text-primary" : "text-destructive"}`}>{mg === null ? "—" : pct(mg)}</td>
+                  <td className="whitespace-nowrap p-1.5 text-right sm:p-3">{brl(m.volume)}</td>
+                  <td className={`whitespace-nowrap p-1.5 text-right font-semibold sm:p-3 ${m.lucro >= 0 ? "text-primary" : "text-destructive"}`}>{brl(m.lucro)}</td>
+                  <td className={`whitespace-nowrap p-1.5 text-right sm:p-3 ${mg === null ? "text-muted-foreground" : mg >= 0 ? "text-primary" : "text-destructive"}`}>{mg === null ? "—" : pct(mg)}</td>
                 </tr>
               );
             })}
