@@ -819,7 +819,7 @@ function ContasTab({ contas, setContas, transf, setTransf, despesas, resumo, onR
               <button aria-label="Remover conta" onClick={() => remover(c)} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
             </div>
             <p className={`font-display mt-4 text-3xl font-bold ${saldo >= 0 ? "text-primary" : "text-destructive"}`}>{brl(saldo)}</p>
-            <p className="mt-1 text-xs text-muted-foreground"><span className="text-primary">Entrou {brl(entrou)}</span> · <span className="text-destructive">Saiu {brl(saiu)}</span>{c.inicial ? ` · Inicial ${brl(c.inicial)}` : ""}</p>
+            <p className="mt-1 text-xs text-muted-foreground"><span className="text-primary">Entrou {brl(entrou)}</span> · <span className="text-destructive">Saiu {brl(Math.abs(saiu))}</span>{c.inicial ? ` · Inicial ${brl(c.inicial)}` : ""}</p>
             {pend > 0 && <div className="mt-3 flex justify-between rounded-lg border border-accent/50 bg-accent/10 px-3 py-2 text-xs text-accent"><span>PENDENTE ({nPend})</span><span className="font-semibold">+{brl(pend)}</span></div>}
             <button onClick={() => setAberta(aberta === c.id ? null : c.id)} className="mt-3 text-xs font-semibold text-primary underline">{aberta === c.id ? "Ocultar extrato" : `Ver extrato (${m.length})`}</button>
             {aberta === c.id && <ul className="mt-2 max-h-60 space-y-1 overflow-y-auto text-sm">
