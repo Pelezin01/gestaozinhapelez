@@ -1,0 +1,11 @@
+import { COMPRA } from "@/lib/financial-storage";
+
+export type Cambio = { data: string; dolares: number; compra: number; venda: number; contaEntrada: string; contaRepasse: string; forma?: string | undefined };
+
+/** One exchange operation = a "Dólar" sale (client pays) + a COMPRA payout (passed to the dollar seller).
+ * COMPRA leaves the account but not the P&L, so only the spread counts as profit. */
+export function criarCambio(c: Cambio, id: () => string) {
+  const venda = { id: id(), data: c.data, produto: "Dólar (USD)", categoria: "Dólar", qtd: c.dolares, preco: c.venda, custo: c.compra, conta: c.contaEntrada, forma: c.forma };
+  const despesa = { id: id(), data: c.data, descricao: `Repasse câmbio US$ ${c.dolares} × ${c.compra}`, tipo: COMPRA, valor: +(c.dolares * c.compra).toFixed(2), conta: c.contaRepasse, forma: c.forma };
+  return { venda, despesa, spread: +(c.dolares * (c.venda - c.compra)).toFixed(2) };
+}

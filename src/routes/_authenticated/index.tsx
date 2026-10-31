@@ -10,6 +10,7 @@ import { TransacoesTab } from "@/components/transacoes";
 import Pedidos from "@/components/pedidos/Pedidos";
 import { usePurchaseOrders } from "@/hooks/usePurchaseOrders";
 import { reconciliarEstoque } from "@/lib/order-stock";
+import { criarCambio } from "@/lib/exchange";
 import { carregarFinanceiro, limparEstoqueExemplo, LIMPEZA_EXEMPLOS, COMPRA, RECLASSIFICA_COMPRAS, reclassificarCompras } from "@/lib/financial-storage";
 import { FORMAS_KEY, FORMAS_PADRAO, carregarFormas } from "@/lib/payment-methods";
 import { DatePeriodFilter } from "@/components/date-period-filter";
@@ -462,7 +463,9 @@ function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf }: { o
   const hoje = hojeLocal();
   const cats = useContext(CatsCtx);
   const contas = useContext(ContasCtx);
-  const [tipo, setTipo] = useState<"receita" | "despesa" | "transferencia">("receita");
+  const [tipo, setTipo] = useState<"receita" | "despesa" | "transferencia" | "cambio">("receita");
+  const [cb, setCb] = useState({ dolares: "", compra: "", venda: "" });
+  const spread = (Number(cb.dolares) || 0) * ((Number(cb.venda) || 0) - (Number(cb.compra) || 0));
   const [status, setStatus] = useState<"pago" | "pendente">("pago");
   const [prodId, setProdId] = useState("");
   const [qtd, setQtd] = useState("1");
@@ -477,7 +480,12 @@ function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf }: { o
     e.preventDefault();
     const f = new FormData(e.currentTarget); const g = (k: string) => String(f.get(k) ?? "");
     const valor = Number(g("valor"));
-    if (tipo === "transferencia") {
+    if (tipo === "cambio") {
+      const dolares = Number(cb.dolares), compra = Number(cb.compra), venda = Number(cb.venda);
+      if (!(dolares > 0 && compra > 0 && venda > 0)) { setErro("Preencha dólares e cotações."); return; }
+      const op = criarCambio({ data: g("data"), dolares, compra, venda, contaEntrada: g("entrada_conta"), contaRepasse: g("repasse_conta"), forma: g("forma") || undefined }, uid);
+      onVenda(op.venda); onDespesa(op.despesa);
+    } else if (tipo === "transferencia") {
       if (g("de") === g("para")) { setErro("Escolha contas diferentes."); return; }
       onTransf({ id: uid(), data: g("data"), de: g("de"), para: g("para"), valor });
     } else if (tipo === "despesa") {
@@ -497,11 +505,27 @@ function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf }: { o
       <form onSubmit={submit} onClick={(e) => e.stopPropagation()} className="max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-xl border border-border bg-card p-6">
         <div className="flex items-center justify-between"><h3 className="font-display text-xl font-bold">Nova transação</h3><button type="button" aria-label="Fechar" onClick={onClose}><X size={18} /></button></div>
         <div className="grid grid-cols-2 gap-3">
-          <label className="block text-sm">Tipo<select name="tipo" value={tipo} onChange={(e) => setTipo(e.target.value as typeof tipo)} className={inp}><option value="receita">Receita</option><option value="despesa">Despesa</option><option value="transferencia">Transferência</option></select></label>
+          <label className="block text-sm">Tipo<select name="tipo" value={tipo} onChange={(e) => setTipo(e.target.value as typeof tipo)} className={inp}><option value="receita">Receita</option><option value="despesa">Despesa</option><option value="transferencia">Transferência</option><option value="cambio">Operação de câmbio</option></select></label>
           {tipo === "receita" ? <label className="block text-sm">Status<select name="status" value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className={inp}><option value="pago">Pago</option><option value="pendente">Pendente (fiado)</option></select></label>
             : <label className="block text-sm">Data<input name="data" type="date" defaultValue={hoje} required className={inp} /></label>}
         </div>
-        {tipo !== "transferencia" && <label className="block text-sm">Descrição<input name="descricao" required={tipo === "despesa"} placeholder={tipo === "receita" ? "Ex: Venda produto A" : "Ex: Aluguel"} className={inp} /></label>}
+        {tipo === "cambio" && <>
+          <div className="grid grid-cols-3 gap-3">
+            <label className="block text-sm">Dólares (US$)<input type="number" min="0.01" step="any" required value={cb.dolares} onChange={(e) => setCb({ ...cb, dolares: e.target.value })} className={inp} /></label>
+            <label className="block text-sm">Cotação compra<input type="number" min="0.0001" step="any" required placeholder="5,42" value={cb.compra} onChange={(e) => setCb({ ...cb, compra: e.target.value })} className={inp} /></label>
+            <label className="block text-sm">Cotação venda<input type="number" min="0.0001" step="any" required placeholder="5,52" value={cb.venda} onChange={(e) => setCb({ ...cb, venda: e.target.value })} className={inp} /></label>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block text-sm">Cliente paga na conta<ContaSelect name="entrada_conta" /></label>
+            <label className="block text-sm">Repasse sai da conta<ContaSelect name="repasse_conta" /></label>
+          </div>
+          <div className="space-y-1 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+            <p>Entrada do cliente: <b className="text-foreground">{brl((Number(cb.dolares) || 0) * (Number(cb.venda) || 0))}</b></p>
+            <p>Repasse ao vendedor: <b className="text-foreground">{brl((Number(cb.dolares) || 0) * (Number(cb.compra) || 0))}</b></p>
+            <p>Seu lucro (spread): <b className={spread >= 0 ? "text-primary" : "text-destructive"}>{brl(spread)}</b></p>
+          </div>
+        </>}
+        {tipo !== "transferencia" && tipo !== "cambio" && <label className="block text-sm">Descrição<input name="descricao" required={tipo === "despesa"} placeholder={tipo === "receita" ? "Ex: Venda produto A" : "Ex: Aluguel"} className={inp} /></label>}
         {tipo === "receita" && <>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2 text-sm">Produto
@@ -518,7 +542,7 @@ function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf }: { o
             : <label className="block text-sm">Custo por unidade (R$)<input name="custo" type="number" min="0" step="any" defaultValue={0} className={inp} /></label>}
         </>}
         {tipo === "despesa" && <label className="block text-sm">Valor (R$)<input name="valor" type="number" min="0" step="any" required placeholder="0,00" className={inp} /></label>}
-        {tipo === "transferencia" ? <div className="grid grid-cols-2 gap-3">
+        {tipo === "cambio" ? null : tipo === "transferencia" ? <div className="grid grid-cols-2 gap-3">
           <label className="block text-sm">De<ContaSelect name="de" /></label>
           <label className="block text-sm">Para<ContaSelect name="para" defaultValue={contas[1]?.id} /></label>
           <label className="col-span-2 block text-sm">Valor (R$)<input name="valor" type="number" min="0.01" step="any" required placeholder="0,00" className={inp} /></label>
