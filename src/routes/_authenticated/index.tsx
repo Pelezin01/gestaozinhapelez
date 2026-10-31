@@ -17,6 +17,7 @@ import { FORMAS_KEY, FORMAS_PADRAO, carregarFormas } from "@/lib/payment-methods
 import { DatePeriodFilter } from "@/components/date-period-filter";
 import { intervaloPeriodo, dentroPeriodo, type Periodo, type Intervalo } from "@/lib/date-period";
 import { contaDaLista, movimentosDeContas, resumoDeContas, saldoTotal, type ResumoConta } from "@/lib/account-balances";
+import { BotoesRelatoriosContas } from "@/components/contas-relatorios";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate } from "@tanstack/react-router";
 import type { User } from "@supabase/supabase-js";
@@ -820,6 +821,7 @@ function ContasTab({ contas, setContas, transf, setTransf, despesas, resumo, onR
         <h2 className="font-display text-2xl font-bold">Contas financeiras</h2>
         <p className="text-sm text-muted-foreground">Saldo consolidado: <span className="font-semibold text-foreground">{brl(saldoTotal(resumo))}</span></p>
       </div>
+      <BotoesRelatoriosContas resumo={resumo} hoje={hoje} />
       <section className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {resumo.map(({ conta: c, movimentos: m, entrou, saiu, saldo, pendente: pend, nPendentes: nPend }) => (
           <div key={c.id} className="rounded-xl border border-border bg-card p-5">
