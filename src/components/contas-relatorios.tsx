@@ -5,6 +5,8 @@ import type { ResumoConta } from "@/lib/account-balances";
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const sinal = (n: number) => (n >= 0 ? "+" : "-") + brl(Math.abs(n));
+/** Money leaving an account: no minus sign when nothing left (0 shows as plain "R$ 0,00"). */
+export const saidaBRL = (n: number) => (Math.abs(n) < 0.005 ? brl(0) : "-" + brl(Math.abs(n)));
 const dataBR = (d: string) => d.split("-").reverse().join("/");
 
 /** Day close per account: opening balance, ins, outs and closing balance for one local date. */
@@ -13,7 +15,7 @@ export function fechamentoDoDia(resumo: ResumoConta[], dia: string) {
     const antes = r.movimentos.filter((m) => m.data < dia).reduce((s, m) => s + m.valor, 0);
     const doDia = r.movimentos.filter((m) => m.data === dia);
     const entradas = doDia.filter((m) => m.valor > 0).reduce((s, m) => s + m.valor, 0);
-    const saidas = -doDia.filter((m) => m.valor < 0).reduce((s, m) => s + m.valor, 0);
+    const saidas = Math.abs(doDia.filter((m) => m.valor < 0).reduce((s, m) => s + m.valor, 0));
     const inicial = r.conta.inicial + antes;
     return { conta: r.conta, n: doDia.length, inicial, entradas, saidas, variacao: entradas - saidas, final: inicial + entradas - saidas };
   });
@@ -51,7 +53,7 @@ export function BotoesRelatoriosContas({ resumo, hoje }: { resumo: ResumoConta[]
                 <div className="mt-3 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
                   <div className="rounded-lg bg-muted p-2"><p className="text-[10px] uppercase text-muted-foreground">Saldo inicial</p><p className="text-sm font-semibold">{brl(f.inicial)}</p></div>
                   <div className="rounded-lg bg-primary/10 p-2"><p className="text-[10px] uppercase text-muted-foreground">Entradas</p><p className="text-sm font-semibold text-primary">+{brl(f.entradas)}</p></div>
-                  <div className="rounded-lg bg-destructive/10 p-2"><p className="text-[10px] uppercase text-muted-foreground">Saídas</p><p className="text-sm font-semibold text-destructive">-{brl(Math.abs(f.saidas))}</p></div>
+                  <div className="rounded-lg bg-destructive/10 p-2"><p className="text-[10px] uppercase text-muted-foreground">Saídas</p><p className={`text-sm font-semibold ${Math.abs(f.saidas) < 0.005 ? "text-muted-foreground" : "text-destructive"}`}>{saidaBRL(f.saidas)}</p></div>
                   <div className="rounded-lg bg-muted p-2"><p className="text-[10px] uppercase text-muted-foreground">Variação</p><p className="text-sm font-semibold">{sinal(f.variacao)}</p></div>
                 </div>
               </div>
