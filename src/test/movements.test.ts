@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { movimentacoes, totaisMov } from "@/lib/movements";
+import { movimentacoes, totaisMov, margemDe, operacaoDe } from "@/lib/movements";
 import { criarCambio, criarCambioDireto } from "@/lib/exchange";
 
 let n = 0; const id = () => "m" + ++n;
