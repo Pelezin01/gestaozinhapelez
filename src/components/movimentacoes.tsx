@@ -9,7 +9,7 @@ export function MovimentacoesTab({ vendas, despesas }: { vendas: MovVenda[]; des
   const t = totaisMov(ms);
   const cards = [
     ["Total movimentado", brl(t.total), "Vendas + despesas, inclusive o que não passou pela conta"],
-    ["Vendido (volume)", brl(t.vendido), `${brl(t.foraDaConta)} pago direto ao fornecedor`],
+    ["Vendido (volume)", brl(t.vendido), `${brl(t.foraDaConta)} não passaram pela sua conta`],
     ["Despesas", brl(t.despesas), "Gastos operacionais do período"],
     ["Lucro do período", brl(t.lucro), "Igual ao Lucro líquido do Painel"],
   ];
