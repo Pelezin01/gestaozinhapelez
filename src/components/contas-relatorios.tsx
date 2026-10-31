@@ -5,6 +5,8 @@ import type { ResumoConta } from "@/lib/account-balances";
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const sinal = (n: number) => (n >= 0 ? "+" : "-") + brl(Math.abs(n));
+/** Money leaving an account: no minus sign when nothing left (0 shows as plain "R$ 0,00"). */
+export const saidaBRL = (n: number) => (Math.abs(n) < 0.005 ? brl(0) : "-" + brl(Math.abs(n)));
 const dataBR = (d: string) => d.split("-").reverse().join("/");
 
 /** Day close per account: opening balance, ins, outs and closing balance for one local date. */
