@@ -59,7 +59,7 @@ export function MovimentacoesTab({ vendas, despesas }: { vendas: MovVenda[]; des
               return (
                 <tr key={m.id} className="border-b border-border last:border-0">
                   <td className="whitespace-nowrap p-2 sm:p-3">{dt(m.data)}</td>
-                  <td className="p-2 sm:p-3"><span className="block max-w-[38vw] truncate sm:max-w-none" title={m.descricao}>{m.descricao}</span></td>
+                  <td className="p-2 sm:p-3"><span className="block max-w-[38vw] truncate sm:max-w-[42ch]" title={m.descricao}>{m.descricao}</span></td>
                   <td className="hidden whitespace-nowrap p-2 text-muted-foreground sm:table-cell sm:p-3">{rotuloLinha(m)}</td>
                   <td className="whitespace-nowrap p-2 text-right sm:p-3">{brl(m.volume)}</td>
                   <td className={`whitespace-nowrap p-2 text-right font-semibold sm:p-3 ${m.lucro >= 0 ? "text-primary" : "text-destructive"}`}>{brl(m.lucro)}</td>
