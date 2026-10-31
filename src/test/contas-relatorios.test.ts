@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { fechamentoDoDia, saidaBRL } from "@/components/contas-relatorios";
 import { movimentosDeContas, resumoDeContas } from "@/lib/account-balances";
 
+/** pt-BR currency puts a no-break space after "R$"; compare with a plain space. */
+const texto = (n: number) => saidaBRL(n).replace(/\u00a0/g, " ");
+
 const caixa = { id: "caixa", nome: "Caixa", tipo: "Caixa", inicial: 1000 };
 const banco = { id: "banco", nome: "Banco", tipo: "Banco", inicial: 6000 };
 const contas = [caixa, banco];

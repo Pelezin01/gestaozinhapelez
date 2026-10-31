@@ -15,7 +15,7 @@ export function fechamentoDoDia(resumo: ResumoConta[], dia: string) {
     const antes = r.movimentos.filter((m) => m.data < dia).reduce((s, m) => s + m.valor, 0);
     const doDia = r.movimentos.filter((m) => m.data === dia);
     const entradas = doDia.filter((m) => m.valor > 0).reduce((s, m) => s + m.valor, 0);
-    const saidas = -doDia.filter((m) => m.valor < 0).reduce((s, m) => s + m.valor, 0);
+    const saidas = Math.abs(doDia.filter((m) => m.valor < 0).reduce((s, m) => s + m.valor, 0));
     const inicial = r.conta.inicial + antes;
     return { conta: r.conta, n: doDia.length, inicial, entradas, saidas, variacao: entradas - saidas, final: inicial + entradas - saidas };
   });
