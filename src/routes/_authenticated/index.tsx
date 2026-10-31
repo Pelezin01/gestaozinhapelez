@@ -85,7 +85,7 @@ const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "o
 const COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)", "var(--muted-foreground)", "var(--primary)"];
 const tip = { contentStyle: { background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--foreground)" }, formatter: (v: unknown) => brl(Number(v)) };
 // Tabs where launching a new entry makes sense; the others have their own forms.
-const NOVA_ABA = new Set(["painel", "transacoes", "contas"]);
+const NOVA_ABA = new Set(["painel", "transacoes"]);
 
 function Dashboard() {
   const [vendas, setVendas] = useState<Venda[]>([]);
