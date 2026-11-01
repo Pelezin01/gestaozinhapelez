@@ -26,7 +26,8 @@ import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { TrendingUp, TrendingDown, Wallet, Percent, Plus, Trash2, X, LayoutDashboard, ArrowLeftRight, Repeat, Package, HandCoins, Megaphone, ShoppingCart, Tags, LogOut, Sun, Moon } from "lucide-react";
+import { TrendingUp, TrendingDown, Wallet, Percent, Plus, Trash2, X, LayoutDashboard, ArrowLeftRight, Repeat, Package, HandCoins, Megaphone, ShoppingCart, Tags, LogOut, Sun, Moon, Landmark } from "lucide-react";
+import { EmprestimosTab } from "@/components/emprestimos";
 
 export const Route = createFileRoute("/_authenticated/")({
   head: () => ({
@@ -95,7 +96,7 @@ function Dashboard() {
   const [periodo, setPeriodo] = useState<Periodo>("mes");
   const [personalizado, setPersonalizado] = useState<Intervalo>({ inicio: "", fim: "" });
   const [modal, setModal] = useState(false);
-  const [aba, setAba] = useState<"painel" | "movimentacoes" | "transacoes" | "contas" | "estoque" | "receber" | "marketing" | "categorias" | "pedidos">("painel");
+  const [aba, setAba] = useState<"painel" | "movimentacoes" | "transacoes" | "contas" | "estoque" | "receber" | "emprestimos" | "marketing" | "categorias" | "pedidos">("painel");
   const [cats, setCats] = useState<Cats>({ receitas: CATS, despesas: TIPOS });
   const [catsOk, setCatsOk] = useState(false);
   useEffect(() => { const r = localStorage.getItem(KEY5); if (r) setCats(JSON.parse(r)); setCatsOk(true); }, []);
@@ -256,6 +257,7 @@ function Dashboard() {
     ["contas", "Contas", Wallet],
     ["estoque", "Produtos", Package],
     ["receber", "Contas a receber", HandCoins],
+    ["emprestimos", "Empréstimos", Landmark],
     ["marketing", "Marketing digital", Megaphone],
     ["pedidos", "Pedidos", ShoppingCart],
     ["categorias", "Categorias", Tags],
@@ -319,6 +321,7 @@ function Dashboard() {
         {aba === "pedidos" && <Pedidos products={estoque.map((e) => ({ id: e.id, name: e.produto, cost_price: e.custo, price: e.preco }))} />}
         {aba === "categorias" && <CategoriasTab cats={cats} setCats={setCats} formas={formas} setFormas={setFormas} />}
         {aba === "receber" && <ReceberTab itens={receber} setItens={setReceber} />}
+        {aba === "emprestimos" && <EmprestimosTab hoje={hojeLocal()} />}
         {aba === "painel" && <>
         <section className="grid grid-cols-2 gap-4 lg:grid-cols-6">
           <Kpi label="Saldo total" value={brl(saldoContas)} sub={`${contas.length} conta(s) · tudo que já entrou`} icon={<Wallet size={18} />} tone={saldoContas >= 0 ? "text-primary" : "text-destructive"} />
