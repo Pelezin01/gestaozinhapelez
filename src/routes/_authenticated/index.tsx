@@ -28,6 +28,7 @@ import {
 } from "recharts";
 import { TrendingUp, TrendingDown, Wallet, Percent, Plus, Trash2, X, LayoutDashboard, ArrowLeftRight, Repeat, Package, HandCoins, Megaphone, ShoppingCart, Tags, LogOut, Sun, Moon, Landmark } from "lucide-react";
 import { EmprestimosTab } from "@/components/emprestimos";
+import { carregarEmprestimos, EMPRESTIMOS_KEY, jurosRecebidos, movimentosEmprestimos, type Emprestimo } from "@/lib/loans";
 
 export const Route = createFileRoute("/_authenticated/")({
   head: () => ({
@@ -168,6 +169,10 @@ function Dashboard() {
     setContasOk(true);
   }, []);
   useEffect(() => { if (contasOk) localStorage.setItem(KEY4, JSON.stringify({ contas, transf })); }, [contas, transf, contasOk]);
+  const [emprestimos, setEmprestimos] = useState<Emprestimo[]>([]);
+  const [empOk, setEmpOk] = useState(false);
+  useEffect(() => { setEmprestimos(carregarEmprestimos(localStorage.getItem(EMPRESTIMOS_KEY))); setEmpOk(true); }, []);
+  useEffect(() => { if (empOk) localStorage.setItem(EMPRESTIMOS_KEY, JSON.stringify(emprestimos)); }, [emprestimos, empOk]);
   const [formas, setFormas] = useState<string[]>(FORMAS_PADRAO);
   const [formasOk, setFormasOk] = useState(false);
   useEffect(() => { setFormas(carregarFormas(localStorage.getItem(FORMAS_KEY))); setFormasOk(true); }, []);
@@ -213,14 +218,14 @@ function Dashboard() {
     ...(m.anuncios ? [{ id: m.id + "a", data: m.data, descricao: `Anúncios · ${m.produto}`, tipo: "Anúncios (MKT)", valor: m.anuncios, conta: m.conta }] : []),
     ...(m.operacao ? [{ id: m.id + "o", data: m.data, descricao: `Operação · ${m.produto}`, tipo: "Operação (MKT)", valor: m.operacao, conta: m.conta }] : []),
   ]);
-  const todasV = [...vendas, ...vendasRecebidas, ...vendasMkt];
+  const todasV: Venda[] = [...vendas, ...vendasRecebidas, ...vendasMkt, ...jurosRecebidos(emprestimos)];
   const todasD = [...despesas, ...despMkt];
   const V = todasV.filter((v) => dentroPeriodo(v.data, intervalo));
   const futuro = receber.filter((r) => restaDe(r) > 0);
   // Purchases leave the account but are already counted as product cost at sale time.
   const Dp = todasD.filter((d) => dentroPeriodo(d.data, intervalo));
   const D = Dp.filter((d) => d.tipo !== COMPRA);
-  const resumoContas = resumoDeContas(contas, movimentosDeContas({ contas, vendas: todasV, despesas: todasD, transf }), receber);
+  const resumoContas = resumoDeContas(contas, [...movimentosDeContas({ contas, vendas: todasV, despesas: todasD, transf }), ...movimentosEmprestimos(emprestimos, (c) => contaDaLista(contas, c))].sort((a, b) => b.data.localeCompare(a.data)), receber);
   const saldoContas = saldoTotal(resumoContas);
 
   const receita = V.reduce((s, v) => s + v.qtd * v.preco, 0);
@@ -321,7 +326,7 @@ function Dashboard() {
         {aba === "pedidos" && <Pedidos products={estoque.map((e) => ({ id: e.id, name: e.produto, cost_price: e.custo, price: e.preco }))} />}
         {aba === "categorias" && <CategoriasTab cats={cats} setCats={setCats} formas={formas} setFormas={setFormas} />}
         {aba === "receber" && <ReceberTab itens={receber} setItens={setReceber} />}
-        {aba === "emprestimos" && <EmprestimosTab hoje={hojeLocal()} />}
+        {aba === "emprestimos" && <EmprestimosTab hoje={hojeLocal()} itens={emprestimos} setItens={setEmprestimos} contas={contas} />}
         {aba === "painel" && <>
         <section className="grid grid-cols-2 gap-4 lg:grid-cols-6">
           <Kpi label="Saldo total" value={brl(saldoContas)} sub={`${contas.length} conta(s) · tudo que já entrou`} icon={<Wallet size={18} />} tone={saldoContas >= 0 ? "text-primary" : "text-destructive"} />
