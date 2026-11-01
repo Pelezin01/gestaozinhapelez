@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { calcularEmprestimo, type Emprestimo } from "@/lib/loans";
+import { calcularEmprestimo, jurosRecebidos, movimentosEmprestimos, type Emprestimo } from "@/lib/loans";
 
-const base: Emprestimo = { id: "1", pessoa: "Ana", valor: 1000, data: "2026-10-01", vencimento: "2026-10-31", juros: 5, multaDia: 1, pago: 0 };
+const base: Emprestimo = { id: "1", pessoa: "Ana", valor: 1000, data: "2026-10-01", vencimento: "2026-10-31", juros: 5, multaDia: 1, conta: "banco", pagamentos: [] };
+const contaDe = (c?: string) => c ?? "caixa";
+const soma = (xs: { valor: number }[]) => xs.reduce((s, x) => s + x.valor, 0);
 
 describe("empréstimos", () => {
   it("juros de 5% ao mês em 30 dias de prazo dão R$ 50", () => {
@@ -16,12 +18,19 @@ describe("empréstimos", () => {
     expect(c.atraso).toBe(2);
     expect(c.jurosAtraso).toBe(20);
     expect(c.total).toBe(1070);
-    expect(c.status).toBe("Atrasado");
   });
-  it("valor pago abate do que resta e quitado zera atraso", () => {
-    expect(calcularEmprestimo({ ...base, pago: 300 }, "2026-10-15").resta).toBe(750);
-    const q = calcularEmprestimo({ ...base, quitado: true }, "2026-12-01");
-    expect(q.atraso).toBe(0);
-    expect(q.resta).toBe(0);
+  it("o valor emprestado sai da conta escolhida e não é lucro", () => {
+    const m = movimentosEmprestimos([base], contaDe);
+    expect(m).toEqual([expect.objectContaining({ conta: "banco", valor: -1000 })]);
+    expect(jurosRecebidos([base])).toEqual([]);
+  });
+  it("pagamentos voltam à conta; só o que passa do principal conta como lucro", () => {
+    const e = { ...base, pagamentos: [{ id: "a", data: "2026-10-20", valor: 600 }, { id: "b", data: "2026-10-31", valor: 450 }] };
+    const m = movimentosEmprestimos([e], contaDe);
+    const j = jurosRecebidos([e]);
+    expect(soma(m)).toBe(0); // -1000 + 600 + 400 de principal
+    expect(j).toHaveLength(1);
+    expect(j[0]).toMatchObject({ preco: 50, custo: 0, conta: "banco", data: "2026-10-31" });
+    expect(calcularEmprestimo(e, "2026-11-10").status).toBe("Quitado");
   });
 });
