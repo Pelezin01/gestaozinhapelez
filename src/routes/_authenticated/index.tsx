@@ -96,7 +96,7 @@ function Dashboard() {
   const [periodo, setPeriodo] = useState<Periodo>("mes");
   const [personalizado, setPersonalizado] = useState<Intervalo>({ inicio: "", fim: "" });
   const [modal, setModal] = useState(false);
-  const [aba, setAba] = useState<"painel" | "movimentacoes" | "transacoes" | "contas" | "estoque" | "receber" | "marketing" | "categorias" | "pedidos">("painel");
+  const [aba, setAba] = useState<"painel" | "movimentacoes" | "transacoes" | "contas" | "estoque" | "receber" | "emprestimos" | "marketing" | "categorias" | "pedidos">("painel");
   const [cats, setCats] = useState<Cats>({ receitas: CATS, despesas: TIPOS });
   const [catsOk, setCatsOk] = useState(false);
   useEffect(() => { const r = localStorage.getItem(KEY5); if (r) setCats(JSON.parse(r)); setCatsOk(true); }, []);
