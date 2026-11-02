@@ -26,7 +26,7 @@ import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { TrendingUp, TrendingDown, Wallet, Percent, Plus, Trash2, X, LayoutDashboard, ArrowLeftRight, Repeat, Package, HandCoins, Megaphone, ShoppingCart, Tags, LogOut, Sun, Moon, Landmark } from "lucide-react";
+import { TrendingUp, TrendingDown, Wallet, Percent, Plus, Trash2, X, LayoutDashboard, ArrowLeftRight, Repeat, Package, HandCoins, Megaphone, ShoppingCart, Tags, LogOut, Sun, Moon, Landmark, Eye, EyeOff } from "lucide-react";
 import { EmprestimosTab } from "@/components/emprestimos";
 import { carregarEmprestimos, EMPRESTIMOS_KEY, jurosRecebidos, movimentosEmprestimos, type Emprestimo } from "@/lib/loans";
 
@@ -89,6 +89,8 @@ const COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--cha
 const tip = { contentStyle: { background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--foreground)" }, formatter: (v: unknown) => brl(Number(v)) };
 // Tabs where launching a new entry makes sense; the others have their own forms.
 const NOVA_ABA = new Set(["painel", "transacoes"]);
+const OCULTAR_ABA = new Set(["painel", "movimentacoes", "contas"]);
+const OCULTAR_KEY = "painel-ocultar-valores-v1";
 
 function Dashboard() {
   const [vendas, setVendas] = useState<Venda[]>([]);
@@ -169,6 +171,9 @@ function Dashboard() {
     setContasOk(true);
   }, []);
   useEffect(() => { if (contasOk) localStorage.setItem(KEY4, JSON.stringify({ contas, transf })); }, [contas, transf, contasOk]);
+  const [ocultar, setOcultar] = useState(false);
+  useEffect(() => { setOcultar(localStorage.getItem(OCULTAR_KEY) === "1"); }, []);
+  const trocarOcultar = () => setOcultar((o) => { localStorage.setItem(OCULTAR_KEY, o ? "0" : "1"); return !o; });
   const [emprestimos, setEmprestimos] = useState<Emprestimo[]>([]);
   const [empOk, setEmpOk] = useState(false);
   useEffect(() => { setEmprestimos(carregarEmprestimos(localStorage.getItem(EMPRESTIMOS_KEY))); setEmpOk(true); }, []);
@@ -305,11 +310,13 @@ function Dashboard() {
           </div>
           <div className="flex flex-wrap gap-2">
             <DatePeriodFilter periodo={periodo} intervalo={intervalo} onChange={(p, custom) => { if (custom) setPersonalizado(custom); setPeriodo(p); }} />
+            {OCULTAR_ABA.has(aba) && <button onClick={trocarOcultar} aria-pressed={ocultar} aria-label={ocultar ? "Mostrar valores" : "Ocultar valores"} className="inline-flex items-center gap-1 rounded-lg border border-input px-3 py-2 text-sm text-muted-foreground hover:text-foreground">{ocultar ? <Eye size={16} /> : <EyeOff size={16} />}<span className="hidden sm:inline">{ocultar ? "Mostrar valores" : "Ocultar valores"}</span></button>}
             {NOVA_ABA.has(aba) && <button onClick={() => setModal(true)} className="inline-flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"><Plus size={16} />Nova transação</button>}
             <button onClick={alternar} aria-label="Alternar entre tema claro e escuro" className="rounded-lg border border-input px-3 py-2 text-muted-foreground hover:text-foreground md:hidden"><Sun size={16} className="dark:hidden" /><Moon size={16} className="hidden dark:block" /></button>
             <button onClick={sair} className="rounded-lg border border-input px-3 py-2 text-sm text-muted-foreground hover:text-foreground md:hidden" title={user?.email ?? ""}>Sair</button>
           </div>
         </header>
+        <div className={ocultar && OCULTAR_ABA.has(aba) ? "ocultar-valores" : ""}>
 
         {aba === "movimentacoes" && <MovimentacoesTab vendas={V} despesas={D} />}
         {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} despesas={todasD} resumo={resumoContas} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={(id) => setDespesas((s) => s.filter((d) => d.id !== id))} />}
