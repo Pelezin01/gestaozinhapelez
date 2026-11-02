@@ -1,3 +1,3 @@
 # Roadmap
 - [x] Empréstimos: valor sai da conta, pagamentos voltam, só juros contam como lucro
-- [x] Botão de ocultar valores em Painel, Movimentações e Contas
+- [x] Ocultar valores cartão por cartão em Painel, Movimentações e Contas
