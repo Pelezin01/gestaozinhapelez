@@ -434,6 +434,7 @@ function Dashboard() {
         </section>
 
         </>}
+        </div>
         <footer className="mt-8 flex justify-between text-xs text-muted-foreground">
           <span>Dados salvos neste navegador.</span>
         </footer>
