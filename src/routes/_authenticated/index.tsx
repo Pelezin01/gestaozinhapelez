@@ -26,7 +26,8 @@ import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { TrendingUp, TrendingDown, Wallet, Percent, Plus, Trash2, X, LayoutDashboard, ArrowLeftRight, Repeat, Package, HandCoins, Megaphone, ShoppingCart, Tags, LogOut, Sun, Moon, Landmark, Eye, EyeOff } from "lucide-react";
+import { TrendingUp, TrendingDown, Wallet, Percent, Plus, Trash2, X, LayoutDashboard, ArrowLeftRight, Repeat, Package, HandCoins, Megaphone, ShoppingCart, Tags, LogOut, Sun, Moon, Landmark } from "lucide-react";
+import { BotaoOcultar, useOculto } from "@/lib/hide-values";
 import { EmprestimosTab } from "@/components/emprestimos";
 import { carregarEmprestimos, EMPRESTIMOS_KEY, jurosRecebidos, movimentosEmprestimos, type Emprestimo } from "@/lib/loans";
 
@@ -89,8 +90,6 @@ const COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--cha
 const tip = { contentStyle: { background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--foreground)" }, formatter: (v: unknown) => brl(Number(v)) };
 // Tabs where launching a new entry makes sense; the others have their own forms.
 const NOVA_ABA = new Set(["painel", "transacoes"]);
-const OCULTAR_ABA = new Set(["painel", "movimentacoes", "contas"]);
-const OCULTAR_KEY = "painel-ocultar-valores-v1";
 
 function Dashboard() {
   const [vendas, setVendas] = useState<Venda[]>([]);
@@ -171,9 +170,6 @@ function Dashboard() {
     setContasOk(true);
   }, []);
   useEffect(() => { if (contasOk) localStorage.setItem(KEY4, JSON.stringify({ contas, transf })); }, [contas, transf, contasOk]);
-  const [ocultar, setOcultar] = useState(false);
-  useEffect(() => { setOcultar(localStorage.getItem(OCULTAR_KEY) === "1"); }, []);
-  const trocarOcultar = () => setOcultar((o) => { localStorage.setItem(OCULTAR_KEY, o ? "0" : "1"); return !o; });
   const [emprestimos, setEmprestimos] = useState<Emprestimo[]>([]);
   const [empOk, setEmpOk] = useState(false);
   useEffect(() => { setEmprestimos(carregarEmprestimos(localStorage.getItem(EMPRESTIMOS_KEY))); setEmpOk(true); }, []);
@@ -310,13 +306,11 @@ function Dashboard() {
           </div>
           <div className="flex flex-wrap gap-2">
             <DatePeriodFilter periodo={periodo} intervalo={intervalo} onChange={(p, custom) => { if (custom) setPersonalizado(custom); setPeriodo(p); }} />
-            {OCULTAR_ABA.has(aba) && <button onClick={trocarOcultar} aria-pressed={ocultar} aria-label={ocultar ? "Mostrar valores" : "Ocultar valores"} className="inline-flex items-center gap-1 rounded-lg border border-input px-3 py-2 text-sm text-muted-foreground hover:text-foreground">{ocultar ? <Eye size={16} /> : <EyeOff size={16} />}<span className="hidden sm:inline">{ocultar ? "Mostrar valores" : "Ocultar valores"}</span></button>}
             {NOVA_ABA.has(aba) && <button onClick={() => setModal(true)} className="inline-flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"><Plus size={16} />Nova transação</button>}
             <button onClick={alternar} aria-label="Alternar entre tema claro e escuro" className="rounded-lg border border-input px-3 py-2 text-muted-foreground hover:text-foreground md:hidden"><Sun size={16} className="dark:hidden" /><Moon size={16} className="hidden dark:block" /></button>
             <button onClick={sair} className="rounded-lg border border-input px-3 py-2 text-sm text-muted-foreground hover:text-foreground md:hidden" title={user?.email ?? ""}>Sair</button>
           </div>
         </header>
-        <div className={ocultar && OCULTAR_ABA.has(aba) ? "ocultar-valores" : ""}>
 
         {aba === "movimentacoes" && <MovimentacoesTab vendas={V} despesas={D} />}
         {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} despesas={todasD} resumo={resumoContas} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={(id) => setDespesas((s) => s.filter((d) => d.id !== id))} />}
@@ -336,12 +330,12 @@ function Dashboard() {
         {aba === "emprestimos" && <EmprestimosTab hoje={hojeLocal()} itens={emprestimos} setItens={setEmprestimos} contas={contas} />}
         {aba === "painel" && <>
         <section className="grid grid-cols-2 gap-4 lg:grid-cols-6">
-          <Kpi label="Saldo total" value={brl(saldoContas)} sub={`${contas.length} conta(s) · tudo que já entrou`} icon={<Wallet size={18} />} tone={saldoContas >= 0 ? "text-primary" : "text-destructive"} />
-          <Kpi label="Receita" value={brl(receita)} icon={<TrendingUp size={18} />} tone="text-primary" />
-          <Kpi label="Custo dos produtos" value={brl(cmv)} icon={<TrendingDown size={18} />} tone="text-accent" />
-          <Kpi label="Despesas" value={brl(desp)} icon={<TrendingDown size={18} />} tone="text-destructive" />
-          <Kpi label="Lucro líquido" value={brl(liquido)} icon={<Wallet size={18} />} tone={liquido >= 0 ? "text-primary" : "text-destructive"} />
-          <Kpi label="Margem líquida" value={receita ? pct(liquido / receita) : "—"} sub={`Bruta: ${receita ? pct(bruto / receita) : "—"}`} icon={<Percent size={18} />} tone="text-chart-3" />
+          <Kpi ocultavel="painel:Saldo total" label="Saldo total" value={brl(saldoContas)} sub={`${contas.length} conta(s) · tudo que já entrou`} icon={<Wallet size={18} />} tone={saldoContas >= 0 ? "text-primary" : "text-destructive"} />
+          <Kpi ocultavel="painel:Receita" label="Receita" value={brl(receita)} icon={<TrendingUp size={18} />} tone="text-primary" />
+          <Kpi ocultavel="painel:Custo dos produtos" label="Custo dos produtos" value={brl(cmv)} icon={<TrendingDown size={18} />} tone="text-accent" />
+          <Kpi ocultavel="painel:Despesas" label="Despesas" value={brl(desp)} icon={<TrendingDown size={18} />} tone="text-destructive" />
+          <Kpi ocultavel="painel:Lucro líquido" label="Lucro líquido" value={brl(liquido)} icon={<Wallet size={18} />} tone={liquido >= 0 ? "text-primary" : "text-destructive"} />
+          <Kpi ocultavel="painel:Margem líquida" label="Margem líquida" value={receita ? pct(liquido / receita) : "—"} sub={`Bruta: ${receita ? pct(bruto / receita) : "—"}`} icon={<Percent size={18} />} tone="text-chart-3" />
         </section>
 
         <section className="mt-6 grid gap-4 lg:grid-cols-3">
@@ -434,7 +428,6 @@ function Dashboard() {
         </section>
 
         </>}
-        </div>
         <footer className="mt-8 flex justify-between text-xs text-muted-foreground">
           <span>Dados salvos neste navegador.</span>
         </footer>
@@ -453,12 +446,14 @@ function Dashboard() {
   );
 }
 
-function Kpi({ label, value, sub, icon, tone }: { label: string; value: string; sub?: string | undefined; icon: React.ReactNode; tone: string }) {
+function Kpi({ label, value, sub, icon, tone, ocultavel }: { label: string; value: string; sub?: string | undefined; icon: React.ReactNode; tone: string; ocultavel?: string }) {
+  const [oculto, alternar] = useOculto(ocultavel ?? "");
+  const esconder = !!ocultavel && oculto;
   return (
     <div className="rounded-xl border border-border bg-card p-4">
-      <div className={`flex items-center justify-between text-sm text-muted-foreground`}><span>{label}</span><span className={tone}>{icon}</span></div>
-      <p className={`font-display mt-2 text-2xl font-bold ${tone}`}>{value}</p>
-      {sub && <p className="mt-1 text-xs text-muted-foreground">{sub}</p>}
+      <div className={`flex items-center justify-between gap-2 text-sm text-muted-foreground`}><span>{label}</span><span className="flex items-center gap-2">{ocultavel && <BotaoOcultar oculto={oculto} onClick={alternar} nome={label} />}<span className={tone}>{icon}</span></span></div>
+      <p className={`font-display mt-2 text-2xl font-bold ${tone}`}>{esconder ? "••••••" : value}</p>
+      {sub && <p className="mt-1 text-xs text-muted-foreground">{esconder ? "••••" : sub}</p>}
     </div>
   );
 }
@@ -845,8 +840,7 @@ function ContasTab({ contas, setContas, transf, setTransf, despesas, resumo, onR
               <div className="flex items-center gap-3"><span className="rounded-lg bg-primary/10 p-2 text-primary"><Wallet size={18} /></span><div><p className="font-semibold">{c.nome}</p><p className="text-xs text-muted-foreground">{c.tipo}</p></div></div>
               <button aria-label="Remover conta" onClick={() => remover(c)} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
             </div>
-            <p className={`font-display mt-4 text-3xl font-bold ${saldo >= 0 ? "text-primary" : "text-destructive"}`}>{brl(saldo)}</p>
-            <p className="mt-1 text-xs text-muted-foreground"><span className="text-primary">Entrou {brl(entrou)}</span> · <span className="text-destructive">Saiu {brl(Math.abs(saiu))}</span>{c.inicial ? ` · Inicial ${brl(c.inicial)}` : ""}</p>
+            <SaldoConta id={c.id} nome={c.nome} saldo={saldo} entrou={entrou} saiu={saiu} inicial={c.inicial} />
             {pend > 0 && <div className="mt-3 flex justify-between rounded-lg border border-accent/50 bg-accent/10 px-3 py-2 text-xs text-accent"><span>PENDENTE ({nPend})</span><span className="font-semibold">+{brl(pend)}</span></div>}
             <button onClick={() => setAberta(aberta === c.id ? null : c.id)} className="mt-3 text-xs font-semibold text-primary underline">{aberta === c.id ? "Ocultar extrato" : `Ver extrato (${m.length})`}</button>
             {aberta === c.id && <ul className="mt-2 max-h-60 space-y-1 overflow-y-auto text-sm">
@@ -943,4 +937,15 @@ function CategoriasTab({ cats, setCats, formas, setFormas }: { cats: Cats; setCa
       </Card>
     </div>
   );
+}
+
+function SaldoConta({ id, nome, saldo, entrou, saiu, inicial }: { id: string; nome: string; saldo: number; entrou: number; saiu: number; inicial: number }) {
+  const [oculto, alternar] = useOculto("conta:" + id);
+  return (<>
+    <div className="mt-4 flex items-center gap-2">
+      <p className={`font-display text-3xl font-bold ${saldo >= 0 ? "text-primary" : "text-destructive"}`}>{oculto ? "••••••" : brl(saldo)}</p>
+      <BotaoOcultar oculto={oculto} onClick={alternar} nome={`saldo de ${nome}`} />
+    </div>
+    <p className="mt-1 text-xs text-muted-foreground">{oculto ? "Valores ocultos" : <><span className="text-primary">Entrou {brl(entrou)}</span> · <span className="text-destructive">Saiu {brl(Math.abs(saiu))}</span>{inicial ? ` · Inicial ${brl(inicial)}` : ""}</>}</p>
+  </>);
 }
