@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { BotaoOcultar, useOculto } from "@/lib/hide-values";
 import { movimentacoes, totaisMov, margemDe, ROTULO_OPERACAO, type Mov, type MovDespesa, type MovVenda, type Operacao } from "@/lib/movements";
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -40,13 +41,7 @@ export function MovimentacoesTab({ vendas, despesas }: { vendas: MovVenda[]; des
         })}
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        {cards.map(([l, v, s, tom]) => (
-          <div key={l} className="rounded-xl border border-border bg-card p-5">
-            <p className="text-xs uppercase tracking-wider text-muted-foreground">{l}</p>
-            <p className={`mt-2 font-display text-2xl font-bold ${tom}`}>{v}</p>
-            <p className="mt-1 text-xs text-muted-foreground">{s}</p>
-          </div>
-        ))}
+        {cards.map(([l, v, s, tom]) => <CardMov key={l} l={l} v={v} s={s} tom={tom} />)}
       </div>
       <div className="overflow-x-auto rounded-xl border border-border bg-card">
         <table className="w-full text-[11px] sm:text-sm">
@@ -71,6 +66,17 @@ export function MovimentacoesTab({ vendas, despesas }: { vendas: MovVenda[]; des
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+function CardMov({ l, v, s, tom }: { l: string; v: string; s: string; tom: string }) {
+  const [oculto, alternar] = useOculto("mov:" + l);
+  return (
+    <div className="rounded-xl border border-border bg-card p-5">
+      <div className="flex items-start justify-between gap-2"><p className="text-xs uppercase tracking-wider text-muted-foreground">{l}</p><BotaoOcultar oculto={oculto} onClick={alternar} nome={l} /></div>
+      <p className={`mt-2 font-display text-2xl font-bold ${tom}`}>{oculto ? "••••••" : v}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{oculto ? "••••" : s}</p>
     </div>
   );
 }

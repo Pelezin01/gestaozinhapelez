@@ -147,9 +147,3 @@
 
 .font-display{font-family:'Inter',system-ui,sans-serif;letter-spacing:-0.01em;}
 
-/* "Ocultar valores": blur money figures on Painel, Movimentações and Contas. */
-.ocultar-valores :is(.font-display, td, .recharts-cartesian-axis-tick-value, .recharts-tooltip-wrapper, li span, p.font-semibold, p.font-bold, span.font-semibold, span.font-bold) {
-  filter: blur(7px);
-  user-select: none;
-}
-.ocultar-valores h2, .ocultar-valores h3 { filter: none; }
