@@ -15,6 +15,11 @@ describe("DRE", () => {
     expect(d.margem).toBeCloseTo(80 / 300);
   });
   it("mês sem receita tem margem vazia", () => expect(dreDoMes([], [], "2026-01").margem).toBeNull());
+  it("distribuição de lucros não diminui o lucro: aparece como distribuído e o resto como retido", () => {
+    const d = dreDoMes(vendas, [...despesas, desp("2026-10-20", "distribuição de lucros", 50), desp("2026-10-21", "pro labore", 30)], "2026-10");
+    expect(d).toMatchObject({ despesas: 150, liquido: 50, distribuido: 50, retido: 0 });
+    expect(d.porTipo).toEqual({ Aluguel: 100, Frete: 20, "pro labore": 30 });
+  });
   it("meses em ordem e variação", () => {
     expect(ultimosMeses("2026-02", 3)).toEqual(["2025-12", "2026-01", "2026-02"]);
     expect(variacao(150, 100)).toBeCloseTo(0.5);

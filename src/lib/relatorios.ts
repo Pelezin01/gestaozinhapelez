@@ -1,9 +1,11 @@
 /**
  * Management reports. They use exactly the same sales/expense lists as the Painel, so the
  * numbers always agree: stock purchases (COMPRA) leave the account but are not an expense,
- * because their cost is counted when the product is sold.
+ * because their cost is counted when the product is sold; profit distributed to partners is not an
+ * expense either (it is reported separately as "distribuído").
  */
-import { COMPRA } from "@/lib/financial-storage";
+import { foraDoResultado } from "@/lib/resultado";
+import { DISTRIBUICAO } from "@/lib/partner-withdrawals";
 import { diasEntreDatas, somarDias, somarMeses } from "@/lib/formatar";
 
 export const METAS_KEY = "painel-metas-v1";
@@ -12,18 +14,19 @@ export const PE_KEY = "painel-ponto-equilibrio-v1";
 export type VendaR = { data: string; produto: string; categoria?: string | undefined; qtd: number; preco: number; custo: number };
 export type DespesaR = { data: string; tipo: string; valor: number };
 
-export type LinhaDRE = { mes: string; receita: number; cmv: number; bruto: number; despesas: number; porTipo: Record<string, number>; liquido: number; margem: number | null };
+export type LinhaDRE = { mes: string; receita: number; cmv: number; bruto: number; despesas: number; porTipo: Record<string, number>; liquido: number; margem: number | null; distribuido: number; retido: number };
 
 export function dreDoMes(vendas: VendaR[], despesas: DespesaR[], mes: string): LinhaDRE {
   const v = vendas.filter((x) => x.data.startsWith(mes));
-  const d = despesas.filter((x) => x.data.startsWith(mes) && x.tipo !== COMPRA);
+  const d = despesas.filter((x) => x.data.startsWith(mes) && !foraDoResultado(x.tipo));
+  const distribuido = despesas.filter((x) => x.data.startsWith(mes) && x.tipo === DISTRIBUICAO).reduce((s, x) => s + x.valor, 0);
   const receita = v.reduce((s, x) => s + x.qtd * x.preco, 0);
   const cmv = v.reduce((s, x) => s + x.qtd * x.custo, 0);
   const porTipo: Record<string, number> = {};
   for (const x of d) porTipo[x.tipo] = (porTipo[x.tipo] ?? 0) + x.valor;
   const desp = d.reduce((s, x) => s + x.valor, 0);
   const bruto = receita - cmv, liquido = bruto - desp;
-  return { mes, receita, cmv, bruto, despesas: desp, porTipo, liquido, margem: receita ? liquido / receita : null };
+  return { mes, receita, cmv, bruto, despesas: desp, porTipo, liquido, margem: receita ? liquido / receita : null, distribuido, retido: liquido - distribuido };
 }
 
 /** The `n` months ending at `ate` (oldest first). */

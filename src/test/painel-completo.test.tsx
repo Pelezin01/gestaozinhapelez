@@ -106,6 +106,27 @@ describe("painel completo", () => {
     expect(estoqueDe("p2")).toBe(3);
     expect(screen.getByText("Difusor")).toBeTruthy();
 
+    // Profit distribution leaves the account but does not lower net profit; switching it to pró-labore does.
+    const lucroNoPainel = () => screen.getByText("Lucro líquido").closest("div.rounded-xl")!.querySelector("p.font-display")!.textContent;
+    await act(async () => { fireEvent.click(within(menu).getByRole("button", { name: nomeAba("Painel") })); });
+    const lucroAntes = lucroNoPainel();
+    await act(async () => { fireEvent.click(within(menu).getByRole("button", { name: nomeAba("Contas") })); });
+    const retiradas = screen.getByRole("heading", { name: "Retiradas de sócios" }).closest("section")!;
+    fireEvent.change(within(retiradas).getByLabelText("Tipo"), { target: { value: "distribuicao" } });
+    fireEvent.change(within(retiradas).getByLabelText("Sócio"), { target: { value: "Gabriel" } });
+    fireEvent.change(within(retiradas).getByLabelText("Valor (R$)"), { target: { value: "50" } });
+    await act(async () => { fireEvent.click(within(retiradas).getByRole("button", { name: /Registrar retirada/ })); });
+    await act(async () => { fireEvent.click(within(menu).getByRole("button", { name: nomeAba("Painel") })); });
+    expect(lucroNoPainel()).toBe(lucroAntes);
+    expect(screen.getByText(/Distribuído: R\$\s50,00 · Retido:/)).toBeTruthy();
+    await act(async () => { fireEvent.click(within(menu).getByRole("button", { name: nomeAba("Contas") })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Mudar para pró-labore" })); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(toasts.success).toHaveBeenLastCalledWith("Retirada reclassificada", expect.anything());
+    await act(async () => { fireEvent.click(within(menu).getByRole("button", { name: nomeAba("Painel") })); });
+    expect(lucroNoPainel()).not.toBe(lucroAntes);
+    expect(screen.queryByText(/Distribuído:/)).toBeNull();
+
     // Paying a bill becomes an expense; deleting it sends it to the trash and the history.
     await act(async () => { fireEvent.click(within(menu).getByRole("button", { name: nomeAba("Contas a pagar") })); });
     fireEvent.click(screen.getAllByRole("button", { name: "Pagar" })[0]!);

@@ -84,7 +84,7 @@ export function SaudeTab({ resumo, vendas, despesas, receber, emprestimosARecebe
         <Indicador titulo="Caixa" icone={<Wallet size={18} />} sinal={sCaixa} valor={brl(caixa)} frase={fraseCaixa}
           linhas={[["Saída média por dia", brl(saidaDia)], ["Reserva mínima", limites.caixaMinimo !== undefined ? brl(limites.caixaMinimo) : "não definida"], ["Ideal", `${limites.diasCaixa} dias de caixa`]]} onClick={() => onIr("fluxo")} />
         <Indicador titulo={`Lucro de ${mesLongo(mesAtual)}`} icone={<TrendingUp size={18} />} sinal={sLucro} valor={brl(atual.lucro)} frase={fraseLucro}
-          linhas={[["Mês anterior", brl(anterior.lucro)], ["Últimos 12 meses", brl(lucro12)], ["Margem mínima", pct(limites.margemMinima)]]} onClick={() => onIr("relatorios")} />
+          linhas={[["Distribuído aos sócios no mês", brl(atual.distribuido)], ["Lucro retido no mês", brl(atual.retido)], ["Mês anterior", brl(anterior.lucro)], ["Últimos 12 meses", brl(lucro12)]]} onClick={() => onIr("relatorios")} />
         <Indicador titulo="Capital de giro" icone={<PiggyBank size={18} />} sinal={sGiro} valor={brl(giro.cg)} frase={fraseGiro}
           linhas={[["Preso na operação", brl(giro.ncg)], ["Ciclo de caixa", dias(ciclo.ciclo)], ["Contas a pagar", brl(aPagar)]]} />
       </section>

@@ -32,6 +32,12 @@ describe("mensagens de confirmação", () => {
     expect(msg).toMatchObject({ titulo: "Excluído", descricao: "Venda: trem ×1. Fica 30 dias na lixeira. Estoque de trem: 0 → 1." });
     expect(msg.desfazer?.item.id).toBe("v");
   });
+  it("trocar o tipo de uma retirada explica o efeito no lucro", () => {
+    const pro = { id: "r", data: "2026-11-05", descricao: "pro labore · Ana", tipo: "pro labore", valor: 300 };
+    const dist = { ...pro, descricao: "distribuição de lucros · Ana", tipo: "distribuição de lucros" };
+    expect(mensagemDasMudancas(mudancasDaLista("despesas", [pro], [dist]))).toMatchObject({ titulo: "Retirada reclassificada", descricao: "Ana: agora é distribuição de lucros e não diminui o lucro." });
+    expect(mensagemDasMudancas(mudancasDaLista("despesas", [dist], [pro]))?.descricao).toBe("Ana: agora é pró-labore e diminui o lucro.");
+  });
   it("várias mudanças juntas", () => {
     expect(mensagemDasMudancas(mudancasDaLista("vendas", [venda("a"), venda("b")], []))).toMatchObject({ titulo: "2 itens excluídos" });
     expect(mensagemDasMudancas([...mudancasDaLista("vendas", [], [venda("a")]), ...mudancasDaLista("estoque", [{ id: "p", produto: "Vela", qtd: 5 }], [{ id: "p", produto: "Vela", qtd: 4 }])]))

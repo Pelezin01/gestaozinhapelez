@@ -20,6 +20,14 @@ export function mensagemDasMudancas(mudancas: Mudanca[]): Mensagem | null {
     const despesa = mudancas.find((m) => m.area === "despesas" && m.acao === "excluiu");
     return { tipo: "info", titulo: "Pagamento desfeito", descricao: `${nome} voltou a ficar em aberto${despesa ? " e a despesa foi para a lixeira" : ""}.`, desfazer: despesa };
   }
+  // A partner withdrawal switched between pró-labore and profit distribution.
+  const troca = mudancas.length === 1 && mudancas[0]!.area === "despesas" && mudancas[0]!.acao === "editou" ? /tipo: (pro labore|distribuição de lucros) → (pro labore|distribuição de lucros)/.exec(mudancas[0]!.detalhe ?? "") : null;
+  if (troca) {
+    const socio = String(mudancas[0]!.item["descricao"] ?? "").replace(/^.*·\s*/, "");
+    return troca[2] === "pro labore"
+      ? { tipo: "sucesso", titulo: "Retirada reclassificada", descricao: `${socio}: agora é pró-labore e diminui o lucro.` }
+      : { tipo: "sucesso", titulo: "Retirada reclassificada", descricao: `${socio}: agora é distribuição de lucros e não diminui o lucro.` };
+  }
   // A sale (or credit sale) that also moved the stock: one message about the sale, plus the stock change.
   const estoque = mudancas.filter((m) => m.area === "estoque" && m.acao === "editou" && (m.detalhe ?? "").startsWith("estoque:"));
   const outras = mudancas.filter((m) => !estoque.includes(m));

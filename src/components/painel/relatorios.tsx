@@ -8,6 +8,7 @@ import {
 import { baixarArquivo } from "@/lib/exportar";
 import type { DadosPDF } from "@/lib/pdf";
 import { avisar } from "@/lib/avisar";
+import { foraDoResultado } from "@/lib/resultado";
 import { Card } from "@/components/painel/ui";
 import { inp2 } from "@/components/painel/tipos";
 
@@ -118,12 +119,16 @@ function DRE({ vendas, despesas, mes }: { vendas: VendaR[]; despesas: DespesaR[]
               <td className="px-2 text-right"><Variacao atual={atual.porTipo[t] ?? 0} anterior={anoAnt.porTipo[t] ?? 0} inverso /></td>
             </tr>)}
             {linha("= Lucro líquido", (l) => l.liquido, true)}
+            {linhas.some((l) => l.distribuido) && <>
+              {linha("(−) Lucros distribuídos aos sócios", (l) => l.distribuido, false, true)}
+              {linha("= Lucro retido na empresa", (l) => l.retido, true)}
+            </>}
             <tr><td className="sticky left-0 bg-card py-2 pr-4 text-muted-foreground">Margem líquida</td>
               {linhas.map((l) => <td key={l.mes} className={`px-2 text-right text-muted-foreground ${l.mes === mes ? "bg-primary/5" : ""}`}>{l.margem === null ? "—" : pct(l.margem)}</td>)}<td /><td />
             </tr>
           </tbody>
         </table></div>
-        <p className="mt-3 text-xs text-muted-foreground">Mesmos números do Painel. Compras de estoque não entram como despesa: o custo aparece quando o produto é vendido.</p>
+        <p className="mt-3 text-xs text-muted-foreground">Mesmos números do Painel. Compras de estoque não entram como despesa: o custo aparece quando o produto é vendido. Pró-labore é despesa; lucro distribuído aos sócios não é, e aparece abaixo do lucro líquido.</p>
       </Card>
     </div>
   );
@@ -221,7 +226,7 @@ type ItemComValor = { produto: string; valor: string };
 function PontoEquilibrio({ vendas, despesas, mes, cfg, setCfg, tipos }: { vendas: VendaR[]; despesas: DespesaR[]; mes: string; cfg: ConfigPE; setCfg: React.Dispatch<React.SetStateAction<ConfigPE>>; tipos: string[] }) {
   const r = pontoEquilibrio(vendas, despesas, mes, cfg);
   const atual = dreDoMes(vendas, despesas, mes);
-  const usados = [...new Set([...tipos, ...despesas.map((d) => d.tipo)])].filter((t) => !/compra de mercadoria/i.test(t)).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const usados = [...new Set([...tipos, ...despesas.map((d) => d.tipo)])].filter((t) => !foraDoResultado(t)).sort((a, b) => a.localeCompare(b, "pt-BR"));
   const alternar = (t: string) => {
     const fixo = !cfg.tiposFixos.includes(t);
     setCfg((c) => ({ ...c, tiposFixos: fixo ? [...c.tiposFixos, t] : c.tiposFixos.filter((x) => x !== t) }));

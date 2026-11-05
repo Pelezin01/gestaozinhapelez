@@ -52,6 +52,16 @@ describe("lucro × caixa", () => {
     ]);
     expect(p.lucro + p.passos.reduce((s, x) => s + x.valor, 0)).toBeCloseTo(p.variacao);
   });
+  it("a distribuição de lucros aparece na ponte e a conta continua fechando", () => {
+    const vendas = [venda("v1", "2026-11-03", 10, 50, 20)];
+    const despesas = [desp("d1", "2026-11-04", "distribuição de lucros", 250)];
+    const movs = movimentosDeContas({ contas, vendas, despesas, transf: [] });
+    const p = ponteLucroCaixa(vendas, despesas, movs, "2026-11");
+    expect(p.lucro).toBe(300);
+    expect(p.passos.find((x) => x.rotulo === "Lucros distribuídos aos sócios")?.valor).toBe(-250);
+    expect(p.passos.some((x) => x.rotulo === "Outros ajustes")).toBe(false);
+    expect(p.lucro + p.passos.reduce((s, x) => s + x.valor, 0)).toBeCloseTo(p.variacao);
+  });
   it("fecha a conta com 'outros ajustes' quando há diferença", () => {
     const p = ponteLucroCaixa([], [], [{ id: "x", conta: "b", data: "2026-11-01", nome: "Ajuste", valor: 42 }], "2026-11");
     expect(p.passos).toEqual([expect.objectContaining({ rotulo: "Outros ajustes", valor: 42 })]);

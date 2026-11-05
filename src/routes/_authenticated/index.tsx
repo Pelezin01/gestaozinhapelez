@@ -50,6 +50,8 @@ import { DadosTab } from "@/components/painel/dados";
 import { Avisos, MetasDoMes } from "@/components/painel/avisos";
 import { SaudeTab } from "@/components/painel/saude";
 import { avisar } from "@/lib/avisar";
+import { foraDoResultado } from "@/lib/resultado";
+import { DISTRIBUICAO } from "@/lib/partner-withdrawals";
 import { ajustarEdicao, baixarAoRestaurar, baixarEstoque, devolverEstoque, SEM_BAIXA } from "@/lib/estoque-vendas";
 import { carregarLimites, LIMITES_KEY, LIMITES_PADRAO } from "@/lib/saude";
 
@@ -319,7 +321,9 @@ function Dashboard() {
   const futuro = receber.filter((r) => restaDe(r) > 0);
   // Purchases leave the account but are already counted as product cost at sale time.
   const Dp = todasD.filter((d) => dentroPeriodo(d.data, intervalo));
-  const D = Dp.filter((d) => d.tipo !== COMPRA);
+  // Stock purchases and profit distributed to partners leave the account but are not expenses.
+  const D = Dp.filter((d) => !foraDoResultado(d.tipo));
+  const distribuido = Dp.filter((d) => d.tipo === DISTRIBUICAO).reduce((s, d) => s + d.valor, 0);
   const resumoContas = resumoDeContas(contas, [...movimentosDeContas({ contas, vendas: todasV, despesas: todasD, transf }), ...movimentosEmprestimos(emprestimos, (c) => contaDaLista(contas, c))].sort((a, b) => b.data.localeCompare(a.data)), receber);
   const saldoContas = saldoTotal(resumoContas);
 
@@ -461,7 +465,7 @@ function Dashboard() {
         </header>
 
         {aba === "movimentacoes" && <MovimentacoesTab vendas={V} despesas={D} />}
-        {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} despesas={todasD} resumo={resumoContas} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={excluirDespesa} />}
+        {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} despesas={todasD} resumo={resumoContas} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={excluirDespesa} onEditarRetirada={(d) => setDespesas((s) => s.map((x) => (x.id === d.id ? d : x)))} />}
         {aba === "estoque" && <ProdutosTab itens={estoque} setItens={setEstoque} contas={contas} formas={formas} hoje={hojeLocal} compra={COMPRA} onCompra={(d) => setDespesas((x) => [d, ...x])} />}
         {aba === "transacoes" && <TransacoesTab vendas={vendas} recebidas={vendasRecebidas} vendasMkt={vendasMkt} despesas={despesas} despMkt={despMkt} transf={transf}
           contas={contas} contaPadrao={contas[0]?.id ?? ""} categorias={cats.receitas} tipos={cats.despesas} formas={formas} noPeriodo={(d) => dentroPeriodo(d, intervalo)}
@@ -492,7 +496,7 @@ function Dashboard() {
           <Kpi ocultavel="painel:Receita" label="Receita" value={brl(receita)} icon={<TrendingUp size={18} />} tone="text-primary" />
           <Kpi ocultavel="painel:Custo dos produtos" label="Custo dos produtos" value={brl(cmv)} icon={<TrendingDown size={18} />} tone="text-accent" />
           <Kpi ocultavel="painel:Despesas" label="Despesas" value={brl(desp)} icon={<TrendingDown size={18} />} tone="text-destructive" />
-          <Kpi ocultavel="painel:Lucro líquido" label="Lucro líquido" value={brl(liquido)} icon={<Wallet size={18} />} tone={liquido >= 0 ? "text-primary" : "text-destructive"} />
+          <Kpi ocultavel="painel:Lucro líquido" label="Lucro líquido" value={brl(liquido)} sub={distribuido ? `Distribuído: ${brl(distribuido)} · Retido: ${brl(liquido - distribuido)}` : undefined} icon={<Wallet size={18} />} tone={liquido >= 0 ? "text-primary" : "text-destructive"} />
           <Kpi ocultavel="painel:Margem líquida" label="Margem líquida" value={receita ? pct(liquido / receita) : "—"} sub={`Bruta: ${receita ? pct(bruto / receita) : "—"}`} icon={<Percent size={18} />} tone="text-chart-3" />
         </section>
 

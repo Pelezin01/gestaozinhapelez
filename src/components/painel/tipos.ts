@@ -1,5 +1,5 @@
 import { COMPRA } from "@/lib/financial-storage";
-import { PRO_LABORE } from "@/lib/partner-withdrawals";
+import { DISTRIBUICAO, PRO_LABORE } from "@/lib/partner-withdrawals";
 import type { Baixa } from "@/lib/estoque-vendas";
 
 export type Categoria = string;
@@ -26,7 +26,7 @@ export const TIPOS_CONTA = ["Banco", "Caixa", "Carteira Digital", "Corretora", "
 export const CATS: Categoria[] = ["Dólar", "Físico", "Digital", "Serviço", "Marketing Digital"];
 // System categories used by automatic launches; they cannot be removed.
 export const CATS_FIXAS = ["Marketing Digital"];
-export const TIPOS_FIXOS = [COMPRA, PRO_LABORE, "Anúncios (MKT)", "Operação (MKT)"];
+export const TIPOS_FIXOS = [COMPRA, PRO_LABORE, DISTRIBUICAO, "Anúncios (MKT)", "Operação (MKT)"];
 export const TIPOS = [COMPRA, "Anúncios (MKT)", "Operação (MKT)", "Marketing", "Aluguel", "Salários", PRO_LABORE, "Ferramentas", "Impostos", "Frete", "Outros"];
 
 export const KEY = "painel-financeiro-v1";

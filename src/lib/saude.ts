@@ -3,7 +3,7 @@
  * Everything is derived from the same lists the Painel uses, so numbers always agree.
  */
 import { COMPRA } from "@/lib/financial-storage";
-import { PRO_LABORE } from "@/lib/partner-withdrawals";
+import { DISTRIBUICAO, ehRetirada } from "@/lib/partner-withdrawals";
 import { r2, somarDias, somarMeses, ultimoDiaDoMes } from "@/lib/formatar";
 import { dreDoMes, type DespesaR, type VendaR } from "@/lib/relatorios";
 
@@ -73,6 +73,7 @@ export function ponteLucroCaixa(vendas: VendaR[], despesas: DespesaR[], movs: Mo
   const passos: PassoPonte[] = [
     { rotulo: "Custo dos produtos vendidos", valor: d.cmv, ajuda: "Entra no lucro como custo, mas esse dinheiro saiu antes, quando o estoque foi comprado." },
     { rotulo: "Compras de estoque", valor: -compras, ajuda: "Dinheiro que saiu para repor estoque. Vira custo só quando o produto for vendido." },
+    { rotulo: "Lucros distribuídos aos sócios", valor: -despesas.filter((x) => x.data.startsWith(mes) && x.tipo === DISTRIBUICAO).reduce((s, x) => s + x.valor, 0), ajuda: "Parte do lucro que os sócios retiraram. Sai do caixa, mas não é despesa: é o destino do lucro." },
     { rotulo: "Empréstimos (valor emprestado e devolvido)", valor: emprestimos, ajuda: "Emprestar tira dinheiro do caixa e receber de volta devolve, sem ser lucro. Só os juros são lucro." },
   ].filter((p) => Math.abs(p.valor) >= 0.005);
   const explicado = d.liquido + passos.reduce((s, p) => s + p.valor, 0);
@@ -113,7 +114,7 @@ export function cicloDeCaixa(e: { vendas: VendaR[]; despesas: DespesaR[]; estoqu
   const v = e.vendas.filter((x) => x.data >= de && x.data <= e.hoje);
   const vendasDia = v.reduce((s, x) => s + x.qtd * x.preco, 0) / dias;
   const cmvDia = v.reduce((s, x) => s + x.qtd * x.custo, 0) / dias;
-  const fornecedoresDia = e.despesas.filter((x) => x.data >= de && x.data <= e.hoje && x.tipo !== PRO_LABORE).reduce((s, x) => s + x.valor, 0) / dias;
+  const fornecedoresDia = e.despesas.filter((x) => x.data >= de && x.data <= e.hoje && !ehRetirada(x)).reduce((s, x) => s + x.valor, 0) / dias;
   const pme = cmvDia > 0 ? e.estoque / cmvDia : null;
   const pmr = vendasDia > 0 ? e.aReceber / vendasDia : null;
   const pmp = fornecedoresDia > 0 ? e.aPagar / fornecedoresDia : null;
@@ -128,7 +129,7 @@ export function historico(vendas: VendaR[], despesas: DespesaR[], movs: Moviment
   return Array.from({ length: n }, (_, i) => somarMeses(mesAtual, i - n + 1)).map((mes) => {
     const d = dreDoMes(vendas, despesas, mes);
     const fim = mes === mesAtual ? hoje : `${mes}-${String(ultimoDiaDoMes(mes)).padStart(2, "0")}`;
-    return { mes, receita: d.receita, lucro: d.liquido, margem: d.margem, caixa: caixaEm(inicialTotal, movs, fim) };
+    return { mes, receita: d.receita, lucro: d.liquido, margem: d.margem, distribuido: d.distribuido, retido: d.retido, caixa: caixaEm(inicialTotal, movs, fim) };
   });
 }
 

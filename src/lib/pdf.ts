@@ -48,6 +48,7 @@ export async function gerarPDF(d: DadosPDF): Promise<Blob> {
     tabela(["", mesCurto(d.mes), "Mês anterior", "Variação", "Mesmo mês ano passado", "Variação"], [
       linha("Receita", (l) => l.receita), linha("(−) Custo dos produtos", (l) => l.cmv), linha("= Lucro bruto", (l) => l.bruto),
       linha("(−) Despesas", (l) => l.despesas), linha("= Lucro líquido", (l) => l.liquido),
+      ...(d.dre.some((l) => l.distribuido) ? [linha("(−) Lucros distribuídos", (l) => l.distribuido), linha("= Lucro retido", (l) => l.retido)] : []),
       ["Margem líquida", atual.margem === null ? "—" : pct(atual.margem), ant?.margem == null ? "—" : pct(ant.margem), "", d.anoAnterior?.margem == null ? "—" : pct(d.anoAnterior.margem), ""],
     ], [1, 2, 3, 4, 5]);
     titulo("Despesas do mês por tipo");
