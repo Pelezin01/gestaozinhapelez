@@ -72,6 +72,12 @@ async function enviar() {
 }
 const agendar = (k: string, v: string | null) => { pendentes.set(k, v); clearTimeout(timer); timer = setTimeout(enviar, 600); };
 
+/** Sends pending saves right away and waits for the account to have them (used before reloading the page). */
+export async function enviarAgora() {
+  clearTimeout(timer);
+  if (pendentes.size) await enviar();
+}
+
 /** When the user comes back to this tab, pick up changes saved on other devices. */
 async function puxarSeMudou() {
   if (pendentes.size || document.visibilityState !== "visible") return;

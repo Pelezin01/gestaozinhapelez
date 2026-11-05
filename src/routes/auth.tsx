@@ -29,6 +29,7 @@ function AuthPage() {
   const [msg, setMsg] = useState("");
   const [erro, setErro] = useState("");
   const [loading, setLoading] = useState(false);
+  const [esqueci, setEsqueci] = useState(false);
   useEffect(() => { supabase.auth.getUser().then(({ data }) => { if (data.user) navigate({ to: "/" }); }); }, [navigate]);
   const inp = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
 
@@ -38,6 +39,13 @@ function AuthPage() {
     if (error) setErro(error.message === "Invalid login credentials" ? "E-mail ou senha incorretos." : error.message);
     else navigate({ to: "/" });
     setLoading(false);
+  }
+  async function recuperar(e: React.FormEvent) {
+    e.preventDefault(); setErro(""); setMsg(""); setLoading(true);
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/redefinir-senha` });
+    setLoading(false);
+    if (error) { setErro(/rate limit|security purposes/i.test(error.message) ? "Muitas tentativas seguidas. Espere um minuto e tente de novo." : "Não foi possível enviar o e-mail agora. Tente de novo."); return; }
+    setMsg("Se este e-mail tiver uma conta, você vai receber um link para criar uma nova senha. Confira também a caixa de spam.");
   }
   async function social(p: "google" | "lovable") {
     setErro("");
@@ -64,11 +72,17 @@ function AuthPage() {
         <button type="button" onClick={() => social("google")} className="w-full rounded-lg border border-input bg-background py-2 text-sm font-semibold hover:bg-muted">Continuar com Google</button>
         <button type="button" className="lovable-auth-button w-full" onClick={() => social("lovable")}>Sign in with Lovable</button>
         <div className="text-center text-xs text-muted-foreground">ou com e-mail</div>
-        <form onSubmit={submit} className="space-y-3">
-          <input type="email" required placeholder="E-mail" value={email} onChange={(e) => setEmail(e.target.value)} className={inp} />
-          <input type="password" required minLength={6} placeholder="Senha" value={senha} onChange={(e) => setSenha(e.target.value)} className={inp} />
+        {esqueci ? <form onSubmit={recuperar} className="space-y-3">
+          <p className="text-sm text-muted-foreground">Digite o e-mail da sua conta. Vamos enviar um link para você criar uma nova senha.</p>
+          <input type="email" required placeholder="E-mail" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inp} />
+          <button disabled={loading} className="w-full rounded-lg bg-primary py-2 font-semibold text-primary-foreground disabled:opacity-50">{loading ? "Enviando…" : "Enviar link de recuperação"}</button>
+          <button type="button" onClick={() => { setEsqueci(false); setErro(""); setMsg(""); }} className="w-full text-center text-xs text-muted-foreground underline">Voltar para o login</button>
+        </form> : <form onSubmit={submit} className="space-y-3">
+          <input type="email" required placeholder="E-mail" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inp} />
+          <input type="password" required minLength={6} placeholder="Senha" autoComplete="current-password" value={senha} onChange={(e) => setSenha(e.target.value)} className={inp} />
           <button disabled={loading} className="w-full rounded-lg bg-primary py-2 font-semibold text-primary-foreground disabled:opacity-50">{loading ? "Aguarde…" : modo === "entrar" ? "Entrar" : "Criar conta"}</button>
-        </form>
+          <button type="button" onClick={() => { setEsqueci(true); setErro(""); setMsg(""); }} className="w-full text-center text-xs text-muted-foreground underline">Esqueci minha senha</button>
+        </form>}
         {erro && <p className="text-sm text-destructive">{erro}</p>}
         {msg && <p className="text-sm text-primary">{msg}</p>}
         <p className="text-center text-xs text-muted-foreground">Acesso apenas para contas autorizadas.</p>

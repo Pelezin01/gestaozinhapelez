@@ -1,35 +1,55 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
-import { Sparkles } from "lucide-react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { User } from "@supabase/supabase-js";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { TrendingUp, TrendingDown, Wallet, Percent, Plus, Trash2, LayoutDashboard, ArrowLeftRight, Repeat, Package, HandCoins, Megaphone, ShoppingCart, Tags, LogOut, Sun, Moon, Landmark, CalendarClock, LineChart, Users, FileBarChart, DatabaseBackup, ScanSearch, HeartPulse } from "lucide-react";
 import { useTema } from "@/lib/theme";
-import { gerarResumoSemanal } from "@/lib/marketing-summary.functions";
-import { Button } from "@/components/ui/button";
-import { criarRetirada, PRO_LABORE, type Despesa } from "@/lib/partner-withdrawals";
+import { supabase } from "@/integrations/supabase/client";
+import { type Despesa } from "@/lib/partner-withdrawals";
 import { ProdutosTab } from "@/components/produtos";
 import { TransacoesTab } from "@/components/transacoes";
 import { MovimentacoesTab } from "@/components/movimentacoes";
 import Pedidos from "@/components/pedidos/Pedidos";
 import { usePurchaseOrders } from "@/hooks/usePurchaseOrders";
 import { reconciliarEstoque } from "@/lib/order-stock";
-import { criarCambio, criarCambioDireto } from "@/lib/exchange";
 import { carregarFinanceiro, limparEstoqueExemplo, LIMPEZA_EXEMPLOS, COMPRA, RECLASSIFICA_COMPRAS, reclassificarCompras } from "@/lib/financial-storage";
 import { FORMAS_KEY, FORMAS_PADRAO, carregarFormas } from "@/lib/payment-methods";
 import { DatePeriodFilter } from "@/components/date-period-filter";
 import { intervaloPeriodo, dentroPeriodo, type Periodo, type Intervalo } from "@/lib/date-period";
-import { contaDaLista, movimentosDeContas, resumoDeContas, saldoTotal, type ResumoConta } from "@/lib/account-balances";
-import { BotoesRelatoriosContas } from "@/components/contas-relatorios";
-import { supabase } from "@/integrations/supabase/client";
-import { useNavigate } from "@tanstack/react-router";
-import type { User } from "@supabase/supabase-js";
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import {
-  Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart,
-  ResponsiveContainer, Tooltip, XAxis, YAxis,
-} from "recharts";
-import { TrendingUp, TrendingDown, Wallet, Percent, Plus, Trash2, X, LayoutDashboard, ArrowLeftRight, Repeat, Package, HandCoins, Megaphone, ShoppingCart, Tags, LogOut, Sun, Moon, Landmark } from "lucide-react";
-import { BotaoOcultar, useOculto } from "@/lib/hide-values";
+import { contaDaLista, movimentosDeContas, resumoDeContas, saldoTotal } from "@/lib/account-balances";
 import { EmprestimosTab } from "@/components/emprestimos";
 import { carregarEmprestimos, EMPRESTIMOS_KEY, jurosRecebidos, movimentosEmprestimos, type Emprestimo } from "@/lib/loans";
+import { brl, hojeLocal, MESES, pct, uid } from "@/lib/formatar";
+import { CatsCtx, ContasCtx, FormasCtx } from "@/components/painel/contextos";
+import { Card, Donut, Kpi } from "@/components/painel/ui";
+import { tip } from "@/components/painel/graficos";
+import { Modal } from "@/components/painel/nova-transacao";
+import { ReceberTab } from "@/components/painel/receber";
+import { MarketingTab } from "@/components/painel/marketing";
+import { ContasTab } from "@/components/painel/contas";
+import { CategoriasTab } from "@/components/painel/categorias";
+import { CATS, KEY, KEY2, KEY3, KEY4, KEY5, TIPOS, restaDe, type Categoria, type Cats, type Conta, type Estoque, type Mkt, type Receber, type Transf, type Venda } from "@/components/painel/tipos";
+import { PRO_LABORE } from "@/lib/partner-withdrawals";
+import { calcularEmprestimo } from "@/lib/loans";
+import { usePersistente } from "@/hooks/usePersistente";
+import { useAuditoria, useObservar } from "@/hooks/useAuditoria";
+import type { ItemLixeira } from "@/lib/auditoria";
+import { carregarPagar, carregarRecorrentes, desfazerPagamento, gerarRecorrentes, pagarConta, reabrirPorExclusao, religarDespesa, vencendo, PAGAR_KEY, RECORRENTES_KEY, type ContaPagar } from "@/lib/contas-pagar";
+import { carregarContatos, CONTATOS_KEY, type Contato } from "@/lib/contatos";
+import { carregarConfigPE, carregarMetas, dreDoMes, metaDoMes, progressoMeta, ultimosMeses, METAS_KEY, PE_KEY } from "@/lib/relatorios";
+import { CONCILIACAO_KEY, type Conciliados, type LinhaExtrato } from "@/lib/conciliacao";
+import { projetarFluxo } from "@/lib/fluxo-caixa";
+import { coletarBackup, copiaDiaria } from "@/lib/backup";
+import { montarPlanilhas } from "@/lib/planilhas";
+import { ContasPagarTab } from "@/components/painel/contas-pagar";
+import { FluxoTab } from "@/components/painel/fluxo";
+import { ConciliacaoTab } from "@/components/painel/conciliacao";
+import { RelatoriosTab } from "@/components/painel/relatorios";
+import { ContatosTab } from "@/components/painel/contatos";
+import { DadosTab } from "@/components/painel/dados";
+import { Avisos, MetasDoMes } from "@/components/painel/avisos";
+import { SaudeTab } from "@/components/painel/saude";
+import { carregarLimites, LIMITES_KEY, LIMITES_PADRAO } from "@/lib/saude";
 
 export const Route = createFileRoute("/_authenticated/")({
   head: () => ({
@@ -45,51 +65,12 @@ export const Route = createFileRoute("/_authenticated/")({
   component: Dashboard,
 });
 
-type Categoria = string;
-type Mkt = { id: string; data: string; produto: string; faturamento: number; anuncios: number; operacao: number; obs: string; conta: string };
-type Conta = { id: string; nome: string; tipo: string; inicial: number };
-type Transf = { id: string; data: string; de: string; para: string; valor: number };
-const TIPOS_CONTA = ["Banco", "Caixa", "Carteira Digital", "Corretora", "Outro"];
-const KEY4 = "painel-contas-v1";
-const KEY5 = "painel-categorias-v1";
-type Cats = { receitas: string[]; despesas: string[] };
-const CatsCtx = createContext<Cats>({ receitas: [], despesas: [] });
-const ContasCtx = createContext<Conta[]>([]);
-function ContaSelect(props: { name?: string; value?: string; defaultValue?: string | undefined; onChange?: (v: string) => void; className?: string }) {
-  const contas = useContext(ContasCtx);
-  return <select name={props.name} value={props.value} defaultValue={props.defaultValue} onChange={(e) => props.onChange?.(e.target.value)} className={props.className ?? "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"}>{contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select>;
-}
-const FormasCtx = createContext<string[]>([]);
-function FormaSelect(props: { name?: string; value?: string; defaultValue?: string | undefined; onChange?: (v: string) => void; className?: string }) {
-  const formas = useContext(FormasCtx);
-  return <select name={props.name} value={props.value} defaultValue={props.defaultValue} onChange={(e) => props.onChange?.(e.target.value)} className={props.className ?? "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"}>{formas.map((f) => <option key={f}>{f}</option>)}</select>;
-}
-type Venda = { id: string; data: string; produto: string; categoria: Categoria; qtd: number; preco: number; custo: number; conta?: string | undefined; forma?: string | undefined; obs?: string | undefined; bruto?: number | undefined };
-type Estoque = { id: string; produto: string; qtd: number; custo: number; preco: number; minimo?: number | undefined; sku?: string | undefined };
-type Pagamento = { id: string; data: string; valor: number; conta?: string | undefined; forma?: string | undefined };
-type Receber = { id: string; cliente: string; descricao: string; valor: number; vencimento: string; pagamentos: Pagamento[]; conta?: string | undefined; forma?: string | undefined;
-  venda?: { produto: string; categoria: Categoria; qtd: number; preco: number; custo: number } };
-const pagoDe = (r: Receber) => r.pagamentos.reduce((s, p) => s + p.valor, 0);
-const restaDe = (r: Receber) => Math.max(0, r.valor - pagoDe(r));
-
-const CATS: Categoria[] = ["Dólar", "Físico", "Digital", "Serviço", "Marketing Digital"];
-// System categories used by automatic launches; they cannot be removed.
-const CATS_FIXAS = ["Marketing Digital"];
-const TIPOS_FIXOS = [COMPRA, PRO_LABORE, "Anúncios (MKT)", "Operação (MKT)"];
-const TIPOS = [COMPRA, "Anúncios (MKT)", "Operação (MKT)", "Marketing", "Aluguel", "Salários", PRO_LABORE, "Ferramentas", "Impostos", "Frete", "Outros"];
-const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
-const hojeLocal = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
-const uid = () => Math.random().toString(36).slice(2, 10);
-
-const KEY = "painel-financeiro-v1";
-const KEY3 = "painel-marketing-v1";
-const KEY2 = "painel-estoque-receber-v1";
-const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-const COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)", "var(--muted-foreground)", "var(--primary)"];
-const tip = { contentStyle: { background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--foreground)" }, formatter: (v: unknown) => brl(Number(v)) };
 // Tabs where launching a new entry makes sense; the others have their own forms.
 const NOVA_ABA = new Set(["painel", "transacoes"]);
+// Tabs whose numbers follow the period filter in the header.
+const COM_PERIODO = new Set(["painel", "movimentacoes", "transacoes"]);
+type Aba = "painel" | "saude" | "movimentacoes" | "transacoes" | "contas" | "pagar" | "receber" | "fluxo" | "conciliacao" | "estoque" | "pedidos" | "contatos" | "emprestimos" | "marketing" | "relatorios" | "categorias" | "dados";
+const PE_FIXOS_PADRAO = ["Aluguel", "Salários", "Ferramentas", PRO_LABORE];
 
 function Dashboard() {
   const [vendas, setVendas] = useState<Venda[]>([]);
@@ -98,13 +79,15 @@ function Dashboard() {
   const [periodo, setPeriodo] = useState<Periodo>("mes");
   const [personalizado, setPersonalizado] = useState<Intervalo>({ inicio: "", fim: "" });
   const [modal, setModal] = useState(false);
-  const [aba, setAba] = useState<"painel" | "movimentacoes" | "transacoes" | "contas" | "estoque" | "receber" | "emprestimos" | "marketing" | "categorias" | "pedidos">("painel");
+  const [aba, setAbaEstado] = useState<Aba>("painel");
+  const setAba = (a: string) => { setAbaEstado(a as Aba); window.scrollTo({ top: 0 }); };
   const [cats, setCats] = useState<Cats>({ receitas: CATS, despesas: TIPOS });
   const [catsOk, setCatsOk] = useState(false);
   useEffect(() => { const r = localStorage.getItem(KEY5); if (r) setCats(JSON.parse(r)); setCatsOk(true); }, []);
   useEffect(() => { if (catsOk) localStorage.setItem(KEY5, JSON.stringify(cats)); }, [cats, catsOk]);
   const [mkt, setMkt] = useState<Mkt[]>([]);
   const [mktProds, setMktProds] = useState<string[]>([]);
+  const [mktOk, setMktOk] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const navigate = useNavigate();
   const [mktErro, setMktErro] = useState("");
@@ -135,7 +118,7 @@ function Dashboard() {
         d = await load(); if (!d) return;
       }
       if (raw) localStorage.removeItem(KEY3);
-      setMktProds(d.prods); setMkt(d.lanc);
+      setMktProds(d.prods); setMkt(d.lanc); setMktOk(true);
     })();
   }, [user]);
   const mktAcoes = {
@@ -185,7 +168,7 @@ function Dashboard() {
     if (raw) { const d = JSON.parse(raw); const limpar = !localStorage.getItem(LIMPEZA_EXEMPLOS + "-estoque"); if (limpar) { localStorage.setItem(KEY2 + "-backup-antes-limpeza", raw); d.estoque = limparEstoqueExemplo<Estoque>(d.estoque); localStorage.setItem(KEY2, JSON.stringify(d)); localStorage.setItem(LIMPEZA_EXEMPLOS + "-estoque", "1"); } setEstoque(d.estoque); setReceber(d.receber.map((x: Receber & { pago?: boolean }) => ({ ...x, pagamentos: x.pagamentos ?? (x.pago ? [{ id: uid(), data: x.vencimento, valor: x.valor }] : []) }))); }
   }, []);
   useEffect(() => { if (ready) localStorage.setItem(KEY2, JSON.stringify({ estoque, receber })); }, [estoque, receber, ready]);
-  const { orders: pedidos, isSuccess: pedidosOk } = usePurchaseOrders();
+  const { orders: pedidos, isSuccess: pedidosOk, addOrder } = usePurchaseOrders();
   useEffect(() => {
     if (!ready || !pedidosOk) return;
     const K = "painel-pedidos-baixa-v1";
@@ -205,6 +188,81 @@ function Dashboard() {
     setVendas(d.vendas); setDespesas(d.despesas); setReady(true);
   }, []);
   useEffect(() => { if (ready) localStorage.setItem(KEY, JSON.stringify({ vendas, despesas })); }, [vendas, despesas, ready]);
+
+  /* ---------- new lists, saved and synced like the others ---------- */
+  const [pagar, setPagar, pagarOk] = usePersistente<ContaPagar[]>(PAGAR_KEY, carregarPagar, []);
+  const [recorrentes, setRecorrentes, recOk] = usePersistente(RECORRENTES_KEY, carregarRecorrentes, []);
+  const [contatos, setContatos, contatosOk] = usePersistente<Contato[]>(CONTATOS_KEY, carregarContatos, []);
+  const [metas, setMetas] = usePersistente(METAS_KEY, carregarMetas, { padrao: {}, meses: {} });
+  const [configPE, setConfigPE] = usePersistente(PE_KEY, (raw) => carregarConfigPE(raw, PE_FIXOS_PADRAO), { tiposFixos: PE_FIXOS_PADRAO, meses: 3 });
+  const [conciliados, setConciliados] = usePersistente<Conciliados>(CONCILIACAO_KEY, (raw) => { try { const d: unknown = JSON.parse(raw ?? "{}"); return d && typeof d === "object" && !Array.isArray(d) ? (d as Conciliados) : {}; } catch { return {}; } }, {});
+  const [limites, setLimites] = usePersistente(LIMITES_KEY, carregarLimites, { ...LIMITES_PADRAO });
+  const hoje = hojeLocal();
+
+  // Recurring bills: create this month's bill (and any missed month) as soon as both lists are loaded.
+  useEffect(() => {
+    if (!pagarOk || !recOk) return;
+    const r = gerarRecorrentes(recorrentes, pagar, hoje.slice(0, 7), uid);
+    if (r) { setPagar(r.pagar); setRecorrentes(r.recs); }
+  }, [pagarOk, recOk, recorrentes, pagar, hoje, setPagar, setRecorrentes]);
+
+  /* ---------- history + trash: every list is watched once it has loaded ---------- */
+  const auditoria = useAuditoria(user?.email ?? "");
+  const pedidosLimpos = useMemo(() => pedidos.map((p) => ({
+    id: p.id, supplier: p.supplier, order_date: p.order_date, delivery_date: p.delivery_date, status: p.status, total: Number(p.total), notes: p.notes,
+    itens: (p.purchase_order_items ?? []).map((i) => ({ product_id: i.product_id, product_name: i.product_name, quantity: Number(i.quantity), delivered_quantity: Number(i.delivered_quantity), unit_price: Number(i.unit_price), total: Number(i.total) })),
+  })), [pedidos]);
+  useObservar("vendas", vendas, ready, auditoria);
+  useObservar("despesas", despesas, ready, auditoria);
+  useObservar("receber", receber, ready, auditoria);
+  useObservar("estoque", estoque, ready, auditoria);
+  useObservar("contas", contas, contasOk, auditoria);
+  useObservar("transf", transf, contasOk, auditoria);
+  useObservar("emprestimos", emprestimos, empOk, auditoria);
+  useObservar("pagar", pagar, pagarOk, auditoria);
+  useObservar("recorrentes", recorrentes, recOk, auditoria);
+  useObservar("contatos", contatos, contatosOk, auditoria);
+  useObservar("marketing", mkt, mktOk, auditoria);
+  useObservar("pedidos", pedidosLimpos, pedidosOk, auditoria);
+
+  const repor = <T extends { id: string }>(set: React.Dispatch<React.SetStateAction<T[]>>, item: T) => set((s) => (s.some((x) => x.id === item.id) ? s : [...s, item]));
+  function restaurar(i: ItemLixeira) {
+    const it = i.item;
+    auditoria.tirarDaLixeira(i);
+    switch (i.area) {
+      case "vendas": return repor(setVendas, it as unknown as Venda);
+      case "despesas": { const d = it as unknown as Despesa; repor(setDespesas, d); return setPagar((s) => religarDespesa(s, d)); }
+      case "receber": return repor(setReceber, it as unknown as Receber);
+      case "estoque": return repor(setEstoque, it as unknown as Estoque);
+      case "contas": return repor(setContas, it as unknown as Conta);
+      case "transf": return repor(setTransf, it as unknown as Transf);
+      case "emprestimos": return repor(setEmprestimos, it as unknown as Emprestimo);
+      case "pagar": return repor(setPagar, it as unknown as ContaPagar);
+      case "recorrentes": return repor(setRecorrentes, it as unknown as (typeof recorrentes)[number]);
+      case "contatos": return repor(setContatos, it as unknown as Contato);
+      case "marketing": { const { id: _id, ...m } = it as unknown as Mkt; return void mktAcoes.addLanc(m); }
+      case "pedidos": {
+        const p = it as unknown as (typeof pedidosLimpos)[number];
+        return addOrder.mutate({ supplier: p.supplier, order_date: p.order_date, delivery_date: p.delivery_date, status: p.status, notes: p.notes, items: p.itens });
+      }
+    }
+  }
+
+  /* ---------- bills to pay ---------- */
+  function pagarContaPagar(c: ContaPagar, data: string, conta: string, forma: string) {
+    const r = pagarConta(c, data, conta, forma, uid);
+    setDespesas((s) => [...s, r.despesa]);
+    setPagar((s) => s.map((x) => (x.id === c.id ? r.conta : x)));
+  }
+  function desfazerContaPagar(c: ContaPagar) {
+    setDespesas((s) => s.filter((d) => d.id !== c.despesaId));
+    setPagar((s) => s.map((x) => (x.id === c.id ? desfazerPagamento(x) : x)));
+  }
+  /** Deleting an expense that paid a bill reopens the bill, so both lists stay consistent. */
+  const excluirDespesa = (id: string) => {
+    setDespesas((s) => s.filter((x) => x.id !== id));
+    setPagar((s) => (s.some((c) => c.despesaId === id) ? s.map((c) => (c.despesaId === id ? reabrirPorExclusao(c) : c)) : s));
+  };
 
   const intervalo = intervaloPeriodo(periodo, new Date(), personalizado);
   const vendasRecebidas = useMemo(() => receber.flatMap((r) => r.pagamentos.map((p): Venda => {
@@ -254,20 +312,71 @@ function Dashboard() {
   const recentes = [...V.map((v) => ({ id: v.id, data: v.data, nome: `${v.produto} ×${v.qtd}`, valor: v.qtd * v.preco, tipo: "venda" as const })),
     ...Dp.map((d) => ({ id: d.id, data: d.data, nome: d.descricao, valor: -d.valor, tipo: "despesa" as const }))].sort((a, b) => b.data.localeCompare(a.data)).slice(0, 12);
 
+  /* ---------- forecast, alerts and goals ---------- */
+  const receberAbertos = futuro.map((r) => ({ cliente: r.cliente, descricao: r.descricao, vencimento: r.vencimento, resta: restaDe(r) }));
+  const emprestimosAbertos = emprestimos.filter((e) => !e.quitado).map((e) => ({ pessoa: e.pessoa, vencimento: e.vencimento, resta: calcularEmprestimo(e, hoje).resta }));
+  const fluxo30 = projetarFluxo({ saldoAtual: saldoContas, hoje, dias: 30, receber: receberAbertos, pagar, recorrentes, emprestimos: emprestimosAbertos });
+  const pagarAlerta = vencendo(pagar, hoje, 7);
+  const pagarVencidas = pagar.filter((c) => !c.pagoEm && c.vencimento < hoje).length;
+  const estoqueBaixo = estoque.filter((p) => (p.minimo ?? 5) > 0 && p.qtd <= (p.minimo ?? 5));
+  const mesAtual = hoje.slice(0, 7);
+  const dreAtual = dreDoMes(todasV, todasD, mesAtual);
+  const metaAtual = metaDoMes(metas, mesAtual);
+
+  // One automatic backup copy per day in this browser, a few seconds after everything has loaded.
+  const tudoCarregado = ready && contasOk && empOk && pagarOk && recOk && contatosOk && !!user;
+  const copiaFeita = useRef(false);
+  useEffect(() => {
+    if (!tudoCarregado || copiaFeita.current || !user?.email) return;
+    copiaFeita.current = true;
+    const t = setTimeout(() => { void copiaDiaria(coletarBackup(localStorage, user.email ?? "", new Date().toISOString()), hojeLocal()); }, 4000);
+    return () => clearTimeout(t);
+  }, [tudoCarregado, user]);
+
+  // Home-screen shortcut "Novo lançamento" opens the app with ?novo=1.
+  useEffect(() => {
+    const u = new URL(window.location.href);
+    if (u.searchParams.get("novo") === "1") { setModal(true); u.searchParams.delete("novo"); window.history.replaceState(null, "", u.pathname + u.search + u.hash); }
+  }, []);
+
+  const nomeConta = useCallback((id?: string) => contas.find((c) => c.id === contaDaLista(contas, id))?.nome ?? "—", [contas]);
+  const planilhas = () => montarPlanilhas({
+    nomeConta, vendas: todasV, despesas: todasD, transf,
+    saldos: resumoContas.map((r) => ({ nome: r.conta.nome, tipo: r.conta.tipo, inicial: r.conta.inicial, entrou: r.entrou, saiu: r.saiu, saldo: r.saldo })),
+    receber: receber.map((r) => ({ cliente: r.cliente, descricao: r.descricao, vencimento: r.vencimento, valor: r.valor, pago: r.valor - restaDe(r), resta: restaDe(r) })),
+    pagar, estoque,
+    emprestimos: emprestimos.map((e) => { const c = calcularEmprestimo(e, hoje); return { pessoa: e.pessoa, valor: e.valor, data: e.data, vencimento: e.vencimento, juros: e.juros, pago: c.pago, resta: c.resta, status: c.status }; }),
+    marketing: mkt, pedidos: pedidosLimpos, contatos,
+    dre: ultimosMeses(mesAtual, 24).map((m) => dreDoMes(todasV, todasD, m)),
+  });
+  const nomesClientes = [...new Set([...contatos.filter((c) => c.tipo !== "fornecedor").map((c) => c.nome), ...receber.map((r) => r.cliente)])].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const nomesFornecedores = [...new Set([...contatos.filter((c) => c.tipo !== "cliente").map((c) => c.nome), ...pagar.map((c) => c.fornecedor ?? ""), ...pedidos.map((p) => p.supplier ?? "")])].filter(Boolean).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  function lancarDoExtrato(l: LinhaExtrato, conta: string, categoria: string) {
+    if (l.valor >= 0) setVendas((s) => [...s, { id: uid(), data: l.data, produto: l.descricao, categoria, qtd: 1, preco: l.valor, custo: 0, conta }]);
+    else setDespesas((s) => [...s, { id: uid(), data: l.data, descricao: l.descricao, tipo: categoria, valor: -l.valor, conta }]);
+  }
+
   const { alternar } = useTema();
   const sair = async () => { await supabase.auth.signOut(); navigate({ to: "/auth", replace: true }); };
-  const secoes = [
+  const secoes: readonly (readonly [Aba, string, typeof LayoutDashboard, number?])[] = [
     ["painel", "Painel", LayoutDashboard],
+    ["saude", "Saúde da empresa", HeartPulse],
     ["movimentacoes", "Movimentações", Repeat],
     ["transacoes", "Transações", ArrowLeftRight],
     ["contas", "Contas", Wallet],
+    ["pagar", "Contas a pagar", CalendarClock, pagarVencidas],
+    ["receber", "Contas a receber", HandCoins, futuro.length],
+    ["fluxo", "Fluxo de caixa", LineChart],
+    ["conciliacao", "Conciliação", ScanSearch],
     ["estoque", "Produtos", Package],
-    ["receber", "Contas a receber", HandCoins],
+    ["pedidos", "Pedidos", ShoppingCart],
+    ["contatos", "Clientes e fornecedores", Users],
     ["emprestimos", "Empréstimos", Landmark],
     ["marketing", "Marketing digital", Megaphone],
-    ["pedidos", "Pedidos", ShoppingCart],
+    ["relatorios", "Relatórios", FileBarChart],
     ["categorias", "Categorias", Tags],
-  ] as const;
+    ["dados", "Dados e backup", DatabaseBackup],
+  ];
 
   return (
     <CatsCtx.Provider value={cats}><ContasCtx.Provider value={contas}><FormasCtx.Provider value={formas}>
@@ -278,11 +387,14 @@ function Dashboard() {
             <p className="text-xs uppercase tracking-widest text-primary">Gestão financeira</p>
             <h1 className="font-display text-xl font-bold">Gastos & Lucros</h1>
           </div>
-          <nav className="flex max-w-full gap-1 overflow-x-auto p-2 md:flex-1 md:flex-col md:overflow-visible md:p-4">
-            {secoes.map(([k, l, Icone]) => (
-              <button key={k} onClick={() => setAba(k)} className={`flex shrink-0 items-center gap-3 whitespace-nowrap rounded-lg px-4 py-2.5 text-sm font-semibold ${aba === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}>
+          <nav aria-label="Seções do painel" className="flex max-w-full gap-1 overflow-x-auto p-2 md:min-h-0 md:flex-1 md:flex-col md:overflow-y-auto md:overflow-x-hidden md:p-3">
+            {secoes.map(([k, l, Icone, n]) => (
+              <button key={k} onClick={() => setAba(k)} aria-current={aba === k ? "page" : undefined} className={`flex shrink-0 items-center gap-3 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold ${aba === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}>
                 <Icone size={17} className="shrink-0" />
-                {l}{k === "receber" && futuro.length ? ` (${futuro.length})` : ""}
+                <span className="truncate">{l}</span>
+                {!!n && (k === "pagar"
+                  ? <span className={`ml-auto rounded-full px-1.5 text-xs ${aba === k ? "bg-primary-foreground/20" : "bg-destructive/15 text-destructive"}`} title={`${n} vencida(s)`}>{n}</span>
+                  : <span className="ml-auto text-xs opacity-80">({n})</span>)}
               </button>
             ))}
           </nav>
@@ -305,7 +417,7 @@ function Dashboard() {
             <h1 className="truncate font-display text-3xl font-bold md:text-4xl">{secoes.find(([k]) => k === aba)?.[1] ?? "Painel"}</h1>
           </div>
           <div className="flex flex-wrap gap-2">
-            <DatePeriodFilter periodo={periodo} intervalo={intervalo} onChange={(p, custom) => { if (custom) setPersonalizado(custom); setPeriodo(p); }} />
+            {COM_PERIODO.has(aba) && <DatePeriodFilter periodo={periodo} intervalo={intervalo} onChange={(p, custom) => { if (custom) setPersonalizado(custom); setPeriodo(p); }} />}
             {NOVA_ABA.has(aba) && <button onClick={() => setModal(true)} className="inline-flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90"><Plus size={16} />Nova transação</button>}
             <button onClick={alternar} aria-label="Alternar entre tema claro e escuro" className="rounded-lg border border-input px-3 py-2 text-muted-foreground hover:text-foreground md:hidden"><Sun size={16} className="dark:hidden" /><Moon size={16} className="hidden dark:block" /></button>
             <button onClick={sair} className="rounded-lg border border-input px-3 py-2 text-sm text-muted-foreground hover:text-foreground md:hidden" title={user?.email ?? ""}>Sair</button>
@@ -313,12 +425,12 @@ function Dashboard() {
         </header>
 
         {aba === "movimentacoes" && <MovimentacoesTab vendas={V} despesas={D} />}
-        {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} despesas={todasD} resumo={resumoContas} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={(id) => setDespesas((s) => s.filter((d) => d.id !== id))} />}
+        {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} despesas={todasD} resumo={resumoContas} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={excluirDespesa} />}
         {aba === "estoque" && <ProdutosTab itens={estoque} setItens={setEstoque} contas={contas} formas={formas} hoje={hojeLocal} compra={COMPRA} onCompra={(d) => setDespesas((x) => [d, ...x])} />}
         {aba === "transacoes" && <TransacoesTab vendas={vendas} recebidas={vendasRecebidas} vendasMkt={vendasMkt} despesas={despesas} despMkt={despMkt} transf={transf}
           contas={contas} contaPadrao={contas[0]?.id ?? ""} categorias={cats.receitas} tipos={cats.despesas} formas={formas} noPeriodo={(d) => dentroPeriodo(d, intervalo)}
           onEditVenda={(v) => setVendas((s) => s.map((x) => x.id === v.id ? v : x))} onDelVenda={(id) => setVendas((s) => s.filter((x) => x.id !== id))}
-          onEditDespesa={(d) => setDespesas((s) => s.map((x) => x.id === d.id ? d : x))} onDelDespesa={(id) => setDespesas((s) => s.filter((x) => x.id !== id))}
+          onEditDespesa={(d) => setDespesas((s) => s.map((x) => x.id === d.id ? d : x))} onDelDespesa={excluirDespesa}
           onDelTransf={(id) => setTransf((s) => s.filter((x) => x.id !== id))} />}
         {aba === "marketing" && <>
           {mktErro && <p className="mb-4 text-sm text-destructive">{mktErro}</p>}
@@ -328,6 +440,16 @@ function Dashboard() {
         {aba === "categorias" && <CategoriasTab cats={cats} setCats={setCats} formas={formas} setFormas={setFormas} />}
         {aba === "receber" && <ReceberTab itens={receber} setItens={setReceber} />}
         {aba === "emprestimos" && <EmprestimosTab hoje={hojeLocal()} itens={emprestimos} setItens={setEmprestimos} contas={contas} />}
+        {aba === "pagar" && <ContasPagarTab itens={pagar} setItens={setPagar} recorrentes={recorrentes} setRecorrentes={setRecorrentes} fornecedores={nomesFornecedores} onPagar={pagarContaPagar} onDesfazer={desfazerContaPagar} />}
+        {aba === "saude" && <SaudeTab resumo={resumoContas} vendas={todasV} despesas={todasD} receber={receberAbertos} emprestimosAReceber={emprestimosAbertos.reduce((s, e) => s + e.resta, 0)}
+          estoque={estoque} pagar={pagar} primeiroNegativo={fluxo30.primeiroNegativo} limites={limites} setLimites={setLimites} onIr={setAba} />}
+        {aba === "fluxo" && <FluxoTab saldoAtual={saldoContas} receber={receberAbertos} pagar={pagar} recorrentes={recorrentes} emprestimos={emprestimosAbertos} />}
+        {aba === "conciliacao" && <ConciliacaoTab resumo={resumoContas} conciliados={conciliados} setConciliados={setConciliados} onLancar={lancarDoExtrato} />}
+        {aba === "contatos" && <ContatosTab contatos={contatos} setContatos={setContatos} vendas={vendas} receber={receber} pagar={pagar} pedidos={pedidosLimpos} />}
+        {aba === "relatorios" && <RelatoriosTab vendas={todasV} despesas={todasD} estoque={estoque} metas={metas} setMetas={setMetas} configPE={configPE} setConfigPE={setConfigPE} tiposDespesa={cats.despesas}
+          extrasPDF={{ usuario: user?.email ?? "", saldos: resumoContas.map((r) => ({ nome: r.conta.nome, saldo: r.saldo })), pagar: pagar.filter((c) => !c.pagoEm).sort((a, b) => a.vencimento.localeCompare(b.vencimento)), receber: [...receberAbertos].sort((a, b) => a.vencimento.localeCompare(b.vencimento)) }} />}
+        {aba === "dados" && <DadosTab usuario={user?.email ?? ""} extras={() => ({ marketing: mkt, produtosMarketing: mktProds, pedidos: pedidosLimpos })} planilhas={planilhas}
+          lixeira={auditoria.lixeira} historico={auditoria.historico} onRestaurar={restaurar} onExcluirDeVez={auditoria.excluirDeVez} onEsvaziar={auditoria.esvaziar} />}
         {aba === "painel" && <>
         <section className="grid grid-cols-2 gap-4 lg:grid-cols-6">
           <Kpi ocultavel="painel:Saldo total" label="Saldo total" value={brl(saldoContas)} sub={`${contas.length} conta(s) · tudo que já entrou`} icon={<Wallet size={18} />} tone={saldoContas >= 0 ? "text-primary" : "text-destructive"} />
@@ -338,13 +460,18 @@ function Dashboard() {
           <Kpi ocultavel="painel:Margem líquida" label="Margem líquida" value={receita ? pct(liquido / receita) : "—"} sub={`Bruta: ${receita ? pct(bruto / receita) : "—"}`} icon={<Percent size={18} />} tone="text-chart-3" />
         </section>
 
+        <Avisos hoje={hoje} pagar={pagarAlerta} receberVencidos={futuro.filter((r) => r.vencimento < hoje).map((r) => ({ id: r.id, cliente: r.cliente, resta: restaDe(r), vencimento: r.vencimento }))}
+          estoqueBaixo={estoqueBaixo} caixaNegativo={fluxo30.primeiroNegativo} onIr={setAba}
+          abaixoDoMinimo={limites.caixaMinimo !== undefined && saldoContas < limites.caixaMinimo ? { saldo: saldoContas, minimo: limites.caixaMinimo } : null} />
+        <MetasDoMes faturamento={progressoMeta(metaAtual.faturamento, dreAtual.receita, hoje, mesAtual)} lucro={progressoMeta(metaAtual.lucro, dreAtual.liquido, hoje, mesAtual)} onIr={() => setAba("relatorios")} />
+
         <section className="mt-6 grid gap-4 lg:grid-cols-3">
           <Card title="Receita × Gastos × Lucro por mês" className="lg:col-span-2">
             <ResponsiveContainer width="100%" height={280}>
               <AreaChart data={porMes}>
                 <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
                 <XAxis dataKey="mes" stroke="var(--muted-foreground)" fontSize={12} />
-                <YAxis stroke="var(--muted-foreground)" fontSize={12} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
+                <YAxis stroke="var(--muted-foreground)" fontSize={12} width={64} tickFormatter={(v: number) => v.toLocaleString("pt-BR", { notation: "compact", maximumFractionDigits: 1 })} />
                 <Tooltip {...tip} />
                 <Area dataKey="Receita" stroke="var(--chart-1)" fill="var(--chart-1)" fillOpacity={0.15} />
                 <Area dataKey="Gastos" stroke="var(--chart-4)" fill="var(--chart-4)" fillOpacity={0.12} />
@@ -419,7 +546,7 @@ function Dashboard() {
                   <div><p className="font-medium">{r.nome}</p><p className="text-xs text-muted-foreground">{r.data.split("-").reverse().join("/")}</p></div>
                   <div className="flex items-center gap-2">
                     <span className={r.valor >= 0 ? "text-primary" : "text-destructive"}>{brl(r.valor)}</span>
-                    <button aria-label="Excluir" onClick={() => r.tipo === "venda" ? setVendas((v) => v.filter((x) => x.id !== r.id)) : setDespesas((d) => d.filter((x) => x.id !== r.id))} className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
+                    <button aria-label="Excluir" onClick={() => r.tipo === "venda" ? setVendas((v) => v.filter((x) => x.id !== r.id)) : excluirDespesa(r.id)} className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
                   </div>
                 </li>
               ))}
@@ -429,7 +556,7 @@ function Dashboard() {
 
         </>}
         <footer className="mt-8 flex justify-between text-xs text-muted-foreground">
-          <span>Dados salvos neste navegador.</span>
+          <span>Dados salvos na sua conta e sincronizados entre aparelhos. Itens excluídos ficam 30 dias na lixeira (Dados e backup).</span>
         </footer>
         </div>
       </div>
@@ -440,512 +567,11 @@ function Dashboard() {
           setEstoque((s) => s.map((e) => e.produto === v.produto ? { ...e, qtd: Math.max(0, e.qtd - v.qtd) } : e));
           if (fiado) setReceber((s) => [...s, { id: uid(), cliente: fiado.cliente, descricao: `${v.produto} ×${v.qtd}`, valor: v.qtd * v.preco, vencimento: fiado.vencimento, conta: v.conta, forma: fiado.forma,
             pagamentos: fiado.entrada > 0 ? [{ id: uid(), data: v.data, valor: Math.min(fiado.entrada, v.qtd * v.preco), conta: v.conta, forma: fiado.forma }] : [], venda: { produto: v.produto, categoria: v.categoria, qtd: v.qtd, preco: v.preco, custo: v.custo } }]);
-        }} onDespesa={(d) => setDespesas((s) => [...s, d])} onTransf={(t) => setTransf((s) => [...s, t])} />}
+        }} onDespesa={(d) => setDespesas((s) => [...s, d])} onTransf={(t) => setTransf((s) => [...s, t])}
+        clientes={nomesClientes} fornecedores={nomesFornecedores} onContaPagar={(c) => setPagar((s) => [...s, c])} />}
+
+      {!modal && <button onClick={() => setModal(true)} aria-label="Novo lançamento" className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg md:hidden"><Plus size={26} /></button>}
     </div>
     </FormasCtx.Provider></ContasCtx.Provider></CatsCtx.Provider>
   );
-}
-
-function Kpi({ label, value, sub, icon, tone, ocultavel }: { label: string; value: string; sub?: string | undefined; icon: React.ReactNode; tone: string; ocultavel?: string }) {
-  const [oculto, alternar] = useOculto(ocultavel ?? "");
-  const esconder = !!ocultavel && oculto;
-  return (
-    <div className="rounded-xl border border-border bg-card p-4">
-      <div className={`flex items-center justify-between gap-2 text-sm text-muted-foreground`}><span>{label}</span><span className="flex items-center gap-2">{ocultavel && <BotaoOcultar oculto={oculto} onClick={alternar} nome={label} />}<span className={tone}>{icon}</span></span></div>
-      <p className={`font-display mt-2 text-2xl font-bold ${tone}`}>{esconder ? "••••••" : value}</p>
-      {sub && <p className="mt-1 text-xs text-muted-foreground">{esconder ? "••••" : sub}</p>}
-    </div>
-  );
-}
-
-function Card({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) {
-  return <div className={`rounded-xl border border-border bg-card p-5 ${className}`}><h2 className="font-display mb-4 text-lg font-semibold">{title}</h2>{children}</div>;
-}
-
-function Donut({ data }: { data: { name: string; value: number }[] }) {
-  const total = data.reduce((s, d) => s + d.value, 0);
-  return (
-    <div>
-      <ResponsiveContainer width="100%" height={180}>
-        <PieChart><Pie data={data} dataKey="value" innerRadius={50} outerRadius={80} paddingAngle={2} stroke="none">{data.map((_, i) => <Cell key={i} fill={(COLORS[i % COLORS.length] ?? "")} />)}</Pie><Tooltip {...tip} /></PieChart>
-      </ResponsiveContainer>
-      <ul className="mt-2 space-y-1 text-sm">
-        {data.map((d, i) => <li key={d.name} className="flex justify-between"><span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ background: (COLORS[i % COLORS.length] ?? "") }} />{d.name}</span><span className="text-muted-foreground">{total ? pct(d.value / total) : "—"}</span></li>)}
-      </ul>
-    </div>
-  );
-}
-
-function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf }: { onClose: () => void; produtos: string[]; estoque: Estoque[]; onVenda: (v: Venda, fiado?: { cliente: string; vencimento: string; entrada: number; forma?: string | undefined }) => void; onDespesa: (d: Despesa) => void; onTransf: (t: Transf) => void }) {
-  const hoje = hojeLocal();
-  const cats = useContext(CatsCtx);
-  const contas = useContext(ContasCtx);
-  const [tipo, setTipo] = useState<"receita" | "despesa" | "transferencia" | "cambio">("receita");
-  const [cb, setCb] = useState({ dolares: "", compra: "", venda: "" });
-  const [direto, setDireto] = useState(false);
-  const spread = (Number(cb.dolares) || 0) * ((Number(cb.venda) || 0) - (Number(cb.compra) || 0));
-  const [status, setStatus] = useState<"pago" | "pendente">("pago");
-  const [prodId, setProdId] = useState("");
-  const [qtd, setQtd] = useState("1");
-  const [erro, setErro] = useState("");
-  const [valorTxt, setValorTxt] = useState("");
-  const [valorManual, setValorManual] = useState(false);
-  const sel = estoque.find((x) => x.id === prodId);
-  // Total follows product price × quantity until the user types their own amount.
-  useEffect(() => { if (sel && !valorManual) setValorTxt(String(+(sel.preco * (Number(qtd) || 0)).toFixed(2))); }, [sel, qtd, valorManual]);
-  const inp = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
-  function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget); const g = (k: string) => String(f.get(k) ?? "");
-    const valor = Number(g("valor"));
-    if (tipo === "cambio") {
-      const dolares = Number(cb.dolares), compra = Number(cb.compra), venda = Number(cb.venda);
-      if (!(dolares > 0 && compra > 0 && venda > 0)) { setErro("Preencha dólares e cotações."); return; }
-      if (direto) { onVenda(criarCambioDireto({ data: g("data"), dolares, compra, venda, conta: g("entrada_conta"), forma: g("forma") || undefined }, uid).venda); onClose(); return; }
-      const op = criarCambio({ data: g("data"), dolares, compra, venda, contaEntrada: g("entrada_conta"), contaRepasse: g("repasse_conta"), forma: g("forma") || undefined }, uid);
-      onVenda(op.venda); onDespesa(op.despesa);
-    } else if (tipo === "transferencia") {
-      if (g("de") === g("para")) { setErro("Escolha contas diferentes."); return; }
-      onTransf({ id: uid(), data: g("data"), de: g("de"), para: g("para"), valor });
-    } else if (tipo === "despesa") {
-      onDespesa({ id: uid(), data: g("data"), descricao: g("descricao"), tipo: g("categoria"), valor, conta: g("conta"), forma: g("forma") || undefined });
-    } else {
-      const q = Number(qtd) || 1;
-      const produto = sel?.produto || g("nome") || g("descricao") || "Receita";
-      // Registered products take their unit cost from the Produtos tab.
-      const custo = sel ? sel.custo : Number(g("custo") || 0);
-      onVenda({ id: uid(), data: g("data"), produto, categoria: g("categoria"), qtd: q, preco: valor / q, custo, conta: g("conta"), forma: g("forma") || undefined },
-        status === "pendente" ? { cliente: g("cliente"), vencimento: g("vencimento"), entrada: Number(g("entrada") || 0), forma: g("forma") || undefined } : undefined);
-    }
-    onClose();
-  }
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm" onClick={onClose}>
-      <form onSubmit={submit} onClick={(e) => e.stopPropagation()} className="max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-xl border border-border bg-card p-6">
-        <div className="flex items-center justify-between"><h3 className="font-display text-xl font-bold">Nova transação</h3><button type="button" aria-label="Fechar" onClick={onClose}><X size={18} /></button></div>
-        <div className="grid grid-cols-2 gap-3">
-          <label className="block text-sm">Tipo<select name="tipo" value={tipo} onChange={(e) => setTipo(e.target.value as typeof tipo)} className={inp}><option value="receita">Receita</option><option value="despesa">Despesa</option><option value="transferencia">Transferência</option><option value="cambio">Operação de câmbio</option></select></label>
-          {tipo === "receita" ? <label className="block text-sm">Status<select name="status" value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className={inp}><option value="pago">Pago</option><option value="pendente">Pendente (fiado)</option></select></label>
-            : <label className="block text-sm">Data<input name="data" type="date" defaultValue={hoje} required className={inp} /></label>}
-        </div>
-        {tipo === "cambio" && <>
-          <div className="grid grid-cols-3 gap-3">
-            <label className="block text-sm">Dólares (US$)<input type="number" min="0.01" step="any" required value={cb.dolares} onChange={(e) => setCb({ ...cb, dolares: e.target.value })} className={inp} /></label>
-            <label className="block text-sm">Cotação compra<input type="number" min="0.0001" step="any" required placeholder="5,42" value={cb.compra} onChange={(e) => setCb({ ...cb, compra: e.target.value })} className={inp} /></label>
-            <label className="block text-sm">Cotação venda<input type="number" min="0.0001" step="any" required placeholder="5,52" value={cb.venda} onChange={(e) => setCb({ ...cb, venda: e.target.value })} className={inp} /></label>
-          </div>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={direto} onChange={(e) => setDireto(e.target.checked)} />Cliente pagou direto ao fornecedor</label>
-          {direto ? <label className="block text-sm">Spread entra na conta<ContaSelect name="entrada_conta" /></label> : <div className="grid grid-cols-2 gap-3">
-            <label className="block text-sm">Cliente paga na conta<ContaSelect name="entrada_conta" /></label>
-            <label className="block text-sm">Repasse sai da conta<ContaSelect name="repasse_conta" /></label>
-          </div>}
-          <div className="space-y-1 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-            {direto ? <p>Só o spread entra na sua conta. Cliente pagou {brl((Number(cb.dolares) || 0) * (Number(cb.venda) || 0))} direto ao fornecedor.</p> : <>
-            <p>Entrada do cliente: <b className="text-foreground">{brl((Number(cb.dolares) || 0) * (Number(cb.venda) || 0))}</b></p>
-            <p>Repasse ao vendedor: <b className="text-foreground">{brl((Number(cb.dolares) || 0) * (Number(cb.compra) || 0))}</b></p></>}
-            <p>Seu lucro (spread): <b className={spread >= 0 ? "text-primary" : "text-destructive"}>{brl(spread)}</b></p>
-          </div>
-        </>}
-        {tipo !== "transferencia" && tipo !== "cambio" && <label className="block text-sm">Descrição<input name="descricao" required={tipo === "despesa"} placeholder={tipo === "receita" ? "Ex: Venda produto A" : "Ex: Aluguel"} className={inp} /></label>}
-        {tipo === "receita" && <>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-2 text-sm">Produto
-              <select aria-label="Produto" value={prodId} onChange={(e) => { setProdId(e.target.value); setValorManual(false); }} className={inp}><option value="">Sem produto</option>{estoque.map((x) => <option key={x.id} value={x.id}>{x.produto} ({x.qtd} un.)</option>)}</select>
-              {!sel && <><input name="nome" list="prods" placeholder="Ou digite o nome" className={inp} /><datalist id="prods">{produtos.map((p) => <option key={p} value={p} />)}</datalist></>}
-            </div>
-            <label className="block text-sm">Quantidade<input name="qtd" type="number" min="0.01" step="any" required value={qtd} onChange={(e) => setQtd(e.target.value)} className={inp} /></label>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block text-sm">Valor total (R$)<input name="valor" value={valorTxt} onChange={(e) => { setValorTxt(e.target.value); setValorManual(true); }} type="number" min="0" step="any" required placeholder="0,00" className={inp} /></label>
-            <label className="block text-sm">Data<input name="data" type="date" defaultValue={hoje} required className={inp} /></label>
-          </div>
-          {sel ? <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">Custo calculado pela aba Produtos: <b className="text-foreground">{brl(sel.custo * (Number(qtd) || 0))}</b> ({brl(sel.custo)} por un.) · Em estoque: {sel.qtd} un.</p>
-            : <label className="block text-sm">Custo por unidade (R$)<input name="custo" type="number" min="0" step="any" defaultValue={0} className={inp} /></label>}
-        </>}
-        {tipo === "despesa" && <label className="block text-sm">Valor (R$)<input name="valor" type="number" min="0" step="any" required placeholder="0,00" className={inp} /></label>}
-        {tipo === "cambio" ? null : tipo === "transferencia" ? <div className="grid grid-cols-2 gap-3">
-          <label className="block text-sm">De<ContaSelect name="de" /></label>
-          <label className="block text-sm">Para<ContaSelect name="para" defaultValue={contas[1]?.id} /></label>
-          <label className="col-span-2 block text-sm">Valor (R$)<input name="valor" type="number" min="0.01" step="any" required placeholder="0,00" className={inp} /></label>
-        </div> : <div className="grid grid-cols-2 gap-3">
-          <label className="block text-sm">Categoria<select name="categoria" key={tipo + (sel ? "f" : "")} defaultValue={tipo === "receita" && sel ? "Físico" : undefined} className={inp}>{(tipo === "receita" ? cats.receitas : cats.despesas).map((c) => <option key={c}>{c}</option>)}</select></label>
-          <label className="block text-sm">Conta<ContaSelect name="conta" /></label>
-        </div>}
-        {tipo !== "transferencia" && <label className="block text-sm">Forma de pagamento<FormaSelect name="forma" /></label>}
-        {tipo === "receita" && status === "pendente" && <div className="grid grid-cols-3 gap-2">
-          <label className="block text-sm">Cliente<input name="cliente" required className={inp} /></label>
-          <label className="block text-sm">Vencimento<input name="vencimento" type="date" required className={inp} /></label>
-          <label className="block text-sm">Entrada paga<input name="entrada" type="number" min="0" step="any" defaultValue={0} className={inp} /></label>
-        </div>}
-        {erro && <p className="text-sm text-destructive">{erro}</p>}
-        <button className="w-full rounded-lg bg-primary py-2 font-semibold text-primary-foreground hover:opacity-90">Salvar transação</button>
-      </form>
-    </div>
-  );
-}
-
-const inp2 = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
-
-function ReceberTab({ itens, setItens }: { itens: Receber[]; setItens: React.Dispatch<React.SetStateAction<Receber[]>> }) {
-  const hoje = hojeLocal();
-  const abertos = itens.filter((i) => restaDe(i) > 0);
-  const vencidos = abertos.filter((i) => i.vencimento < hoje);
-  const [valores, setValores] = useState<Record<string, string>>({});
-  function add(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault(); const f = new FormData(e.currentTarget);
-    const valor = Number(f.get("valor")); const entrada = Math.min(valor, Number(f.get("entrada") || 0));
-    setItens((s) => [...s, { id: uid(), cliente: String(f.get("cliente")), descricao: String(f.get("descricao")), valor, vencimento: String(f.get("vencimento")),
-      conta: String(f.get("conta")), forma: String(f.get("forma")), pagamentos: entrada > 0 ? [{ id: uid(), data: hoje, valor: entrada, conta: String(f.get("conta")), forma: String(f.get("forma")) }] : [] }]);
-    e.currentTarget.reset();
-  }
-  const contas = useContext(ContasCtx);
-  const formas = useContext(FormasCtx);
-  const [contaPg, setContaPg] = useState<Record<string, string>>({});
-  const [formaPg, setFormaPg] = useState<Record<string, string>>({});
-  const contaDe = (r: Receber) => contaPg[r.id] ?? r.conta ?? contas[0]?.id ?? "";
-  const formaDe = (r: Receber) => formaPg[r.id] ?? r.forma ?? formas[0] ?? "";
-  const pagar = (r: Receber, valor: number) => {
-    const v = Math.min(valor, restaDe(r)); if (!(v > 0)) return;
-    setItens((s) => s.map((x) => x.id === r.id ? { ...x, pagamentos: [...x.pagamentos, { id: uid(), data: hoje, valor: v, conta: contaDe(r), forma: formaDe(r) }] } : x));
-    setValores((s) => ({ ...s, [r.id]: "" }));
-  };
-  const lista = [...itens].sort((a, b) => Number(restaDe(a) === 0) - Number(restaDe(b) === 0) || a.vencimento.localeCompare(b.vencimento));
-  return (
-    <div className="space-y-6">
-      <section className="grid grid-cols-2 gap-4 lg:grid-cols-3">
-        <Kpi label="Ainda a receber" value={brl(abertos.reduce((s, i) => s + restaDe(i), 0))} sub={`${abertos.length} conta(s) em aberto`} icon={<Wallet size={18} />} tone="text-accent" />
-        <Kpi label="Vencido" value={brl(vencidos.reduce((s, i) => s + restaDe(i), 0))} sub={`${vencidos.length} conta(s)`} icon={<TrendingDown size={18} />} tone="text-destructive" />
-        <Kpi label="Já recebido" value={brl(itens.reduce((s, i) => s + pagoDe(i), 0))} sub="Já entrou no painel" icon={<TrendingUp size={18} />} tone="text-primary" />
-      </section>
-      <Card title="Nova venda no fiado">
-        <form onSubmit={add} className="grid gap-2 md:grid-cols-6 md:items-end">
-          <label className="text-sm">Cliente<input name="cliente" required className={inp2} /></label>
-          <label className="text-sm">O que comprou<input name="descricao" required className={inp2} /></label>
-          <label className="text-sm">Valor total (R$)<input name="valor" type="number" min="0" step="any" required className={inp2} /></label>
-          <label className="text-sm">Já pagou (R$)<input name="entrada" type="number" min="0" step="any" defaultValue={0} className={inp2} /></label>
-          <label className="text-sm">Vencimento<input name="vencimento" type="date" required defaultValue={hoje} className={inp2} /></label>
-          <label className="text-sm">Recebe na conta<ContaSelect name="conta" /></label>
-          <label className="text-sm">Forma de pagamento<FormaSelect name="forma" /></label>
-          <button className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground md:col-span-6">Adicionar</button>
-        </form>
-        <p className="mt-2 text-xs text-muted-foreground">Só o valor efetivamente pago entra no painel, na data em que foi recebido.</p>
-      </Card>
-      <Card title="Contas">
-        <ul className="divide-y divide-border">
-          {lista.map((i) => {
-            const pago = pagoDe(i), resta = restaDe(i), quitada = resta === 0;
-            const venc = !quitada && i.vencimento < hoje;
-            return (
-              <li key={i.id} className={`space-y-2 py-4 text-sm ${quitada ? "opacity-60" : ""}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div><p className="font-medium">{i.cliente}</p><p className="text-xs text-muted-foreground">{i.descricao} · vence {i.vencimento.split("-").reverse().join("/")}</p></div>
-                  <div className="flex items-center gap-2">
-                    {venc && <span className="rounded-full bg-destructive/20 px-2 py-0.5 text-xs text-destructive">Vencida</span>}
-                    {quitada && <span className="rounded-full bg-primary/20 px-2 py-0.5 text-xs text-primary">Quitada</span>}
-                    <button aria-label="Excluir" onClick={() => confirm("Excluir esta conta e seus pagamentos?") && setItens((s) => s.filter((x) => x.id !== i.id))} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
-                  </div>
-                </div>
-                <div className="h-2 rounded-full bg-muted"><div className="h-2 rounded-full bg-primary" style={{ width: `${i.valor ? (pago / i.valor) * 100 : 0}%` }} /></div>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span>Total {brl(i.valor)} · <span className="text-primary">Pago {brl(pago)}</span> · <span className="text-accent">Resta {brl(resta)}</span></span>
-                  {!quitada && <div className="flex items-center gap-2">
-                    <ContaSelect value={contaDe(i)} onChange={(v) => setContaPg((s) => ({ ...s, [i.id]: v }))} className="rounded-lg border border-input bg-background px-2 py-1" />
-                    <FormaSelect value={formaDe(i)} onChange={(v) => setFormaPg((s) => ({ ...s, [i.id]: v }))} className="rounded-lg border border-input bg-background px-2 py-1" />
-                    <input type="number" min="0" step="any" placeholder="Valor recebido" value={valores[i.id] ?? ""} onChange={(e) => setValores((s) => ({ ...s, [i.id]: e.target.value }))} className="w-32 rounded-lg border border-input bg-background px-2 py-1" />
-                    <button onClick={() => pagar(i, Number(valores[i.id]))} className="rounded-lg bg-secondary px-3 py-1 font-semibold hover:bg-muted">Registrar pagamento</button>
-                    <button onClick={() => pagar(i, resta)} className="rounded-lg bg-primary px-3 py-1 font-semibold text-primary-foreground">Quitar</button>
-                  </div>}
-                </div>
-                {i.pagamentos.length > 0 && <p className="text-xs text-muted-foreground">Pagamentos: {i.pagamentos.map((p) => `${p.data.split("-").reverse().join("/")} ${brl(p.valor)}${p.forma ? ` (${p.forma})` : ""}`).join(" · ")}</p>}
-              </li>
-            );
-          })}
-        </ul>
-        {!itens.length && <p className="py-6 text-center text-sm text-muted-foreground">Nenhuma conta a receber.</p>}
-      </Card>
-    </div>
-  );
-}
-
-type MktAcoes = { addLanc: (m: Omit<Mkt, "id">) => Promise<void>; delLanc: (id: string) => Promise<void>; addProd: (n: string) => Promise<void>; delProd: (n: string) => Promise<void> };
-function MarketingTab({ itens, prods, acoes }: { itens: Mkt[]; prods: string[]; acoes: MktAcoes }) {
-  const hoje = hojeLocal();
-  const [mes, setMes] = useState(hoje.slice(0, 7));
-  const [novoProd, setNovoProd] = useState("");
-  const doMes = itens.filter((i) => i.data.startsWith(mes)).sort((a, b) => b.data.localeCompare(a.data));
-  const fat = doMes.reduce((s, i) => s + i.faturamento, 0), ads = doMes.reduce((s, i) => s + i.anuncios, 0), op = doMes.reduce((s, i) => s + i.operacao, 0);
-  const lucro = fat - ads - op;
-  const porProd = prods.concat(doMes.map((i) => i.produto).filter((p) => !prods.includes(p))).filter((v, i, a) => a.indexOf(v) === i).map((p) => {
-    const l = doMes.filter((i) => i.produto === p);
-    const f = l.reduce((s, i) => s + i.faturamento, 0), a = l.reduce((s, i) => s + i.anuncios, 0), o = l.reduce((s, i) => s + i.operacao, 0);
-    return { p, f, a, o, lucro: f - a - o, roas: a ? f / a : 0 };
-  });
-  function add(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault(); const f = new FormData(e.currentTarget); const n = (k: string) => Number(f.get(k) || 0);
-    void acoes.addLanc({ data: String(f.get("data")), produto: String(f.get("produto")), faturamento: n("faturamento"), anuncios: n("anuncios"), operacao: n("operacao"), obs: String(f.get("obs") ?? ""), conta: String(f.get("conta")) });
-    const form = e.currentTarget; ["faturamento", "anuncios", "operacao", "obs"].forEach((k) => { (form.elements.namedItem(k) as HTMLInputElement).value = ""; });
-  }
-  const tone = (v: number) => (v >= 0 ? "text-primary" : "text-destructive");
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center gap-2 text-sm"><span className="text-muted-foreground">Mês:</span><input type="month" value={mes} onChange={(e) => setMes(e.target.value)} className="rounded-lg border border-input bg-card px-3 py-2" /></div>
-      <section className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-        <Kpi label="Faturamento" value={brl(fat)} icon={<TrendingUp size={18} />} tone="text-primary" />
-        <Kpi label="Gasto em anúncios" value={brl(ads)} icon={<TrendingDown size={18} />} tone="text-accent" />
-        <Kpi label="Gasto de operação" value={brl(op)} icon={<TrendingDown size={18} />} tone="text-destructive" />
-        <Kpi label={lucro >= 0 ? "Lucro" : "Prejuízo"} value={brl(lucro)} sub={fat ? `Margem ${pct(lucro / fat)}` : undefined} icon={<Wallet size={18} />} tone={tone(lucro)} />
-        <Kpi label="ROAS" value={ads ? `${(fat / ads).toFixed(2)}x` : "—"} sub="Faturamento ÷ anúncios" icon={<Percent size={18} />} tone="text-chart-3" />
-      </section>
-      <ResumoIA itens={itens} />
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card title="Produtos">
-          <form onSubmit={(e) => { e.preventDefault(); const v = novoProd.trim(); if (v && !prods.includes(v)) void acoes.addProd(v); setNovoProd(""); }} className="flex gap-2">
-            <input value={novoProd} onChange={(e) => setNovoProd(e.target.value)} placeholder="Nome do produto" className={inp2} />
-            <button className="rounded-lg bg-primary px-3 font-semibold text-primary-foreground"><Plus size={16} /></button>
-          </form>
-          <ul className="mt-3 space-y-1 text-sm">
-            {prods.map((p) => <li key={p} className="flex items-center justify-between rounded-md px-2 py-1 hover:bg-muted">{p}<button aria-label="Remover" onClick={() => void acoes.delProd(p)} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button></li>)}
-            {!prods.length && <li className="text-muted-foreground">Cadastre os produtos que você anuncia.</li>}
-          </ul>
-        </Card>
-        <Card title="Lançamento do dia" className="lg:col-span-2">
-          <form onSubmit={add} className="grid gap-2 md:grid-cols-3 md:items-end">
-            <label className="text-sm">Data<input name="data" type="date" defaultValue={hoje} required className={inp2} /></label>
-            <label className="text-sm">Conta<ContaSelect name="conta" /></label>
-            <label className="text-sm">Produto
-              <select name="produto" required className={inp2}>{prods.map((p) => <option key={p}>{p}</option>)}</select></label>
-            <label className="text-sm">Faturamento (R$)<input name="faturamento" type="number" min="0" step="any" className={inp2} /></label>
-            <label className="text-sm">Anúncios (R$)<input name="anuncios" type="number" min="0" step="any" className={inp2} /></label>
-            <label className="text-sm">Operação (R$)<input name="operacao" type="number" min="0" step="any" className={inp2} /></label>
-            <label className="text-sm md:col-span-3">Observação<input name="obs" placeholder="Ex.: campanha nova, criativo X" className={inp2} /></label>
-            <button disabled={!prods.length} className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground disabled:opacity-40 md:col-span-3">{prods.length ? "Registrar dia" : "Cadastre um produto primeiro"}</button>
-          </form>
-          <p className="mt-2 text-xs text-muted-foreground">Os totais entram no Painel: faturamento como receita de "Marketing Digital" e os gastos como despesas.</p>
-        </Card>
-      </div>
-      <Card title="Resultado por produto no mês">
-        <div className="overflow-x-auto"><table className="w-full text-sm">
-          <thead className="text-left text-muted-foreground"><tr className="border-b border-border"><th className="py-2">Produto</th><th className="text-right">Faturamento</th><th className="text-right">Anúncios</th><th className="text-right">Operação</th><th className="text-right">Lucro/Prejuízo</th><th className="text-right">ROAS</th></tr></thead>
-          <tbody>{porProd.map((x) => <tr key={x.p} className="border-b border-border/50"><td className="py-2 font-medium">{x.p}</td><td className="text-right">{brl(x.f)}</td><td className="text-right text-muted-foreground">{brl(x.a)}</td><td className="text-right text-muted-foreground">{brl(x.o)}</td><td className={`text-right font-semibold ${tone(x.lucro)}`}>{brl(x.lucro)}</td><td className="text-right">{x.a ? `${x.roas.toFixed(2)}x` : "—"}</td></tr>)}</tbody>
-        </table></div>
-      </Card>
-      <Card title="Diário do mês">
-        <div className="overflow-x-auto"><table className="w-full text-sm">
-          <thead className="text-left text-muted-foreground"><tr className="border-b border-border"><th className="py-2">Data</th><th>Produto</th><th className="text-right">Faturamento</th><th className="text-right">Anúncios</th><th className="text-right">Operação</th><th className="text-right">Resultado do dia</th><th></th></tr></thead>
-          <tbody>{doMes.map((i) => { const l = i.faturamento - i.anuncios - i.operacao; return (
-            <tr key={i.id} className="border-b border-border/50"><td className="py-2">{i.data.split("-").reverse().join("/")}</td><td>{i.produto}{i.obs && <span className="block text-xs text-muted-foreground">{i.obs}</span>}</td><td className="text-right">{brl(i.faturamento)}</td><td className="text-right text-muted-foreground">{brl(i.anuncios)}</td><td className="text-right text-muted-foreground">{brl(i.operacao)}</td>
-              <td className={`text-right font-semibold ${tone(l)}`}>{l >= 0 ? "Lucro " : "Prejuízo "}{brl(Math.abs(l))}</td>
-              <td className="pl-2"><button aria-label="Excluir" onClick={() => void acoes.delLanc(i.id)} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button></td></tr>); })}</tbody>
-        </table>{!doMes.length && <p className="py-6 text-center text-sm text-muted-foreground">Nenhum lançamento neste mês.</p>}</div>
-      </Card>
-    </div>
-  );
-}
-
-const somaDia = (l: Mkt[]) => ({ faturamento: l.reduce((s, i) => s + i.faturamento, 0), anuncios: l.reduce((s, i) => s + i.anuncios, 0), operacao: l.reduce((s, i) => s + i.operacao, 0) });
-const diaMenos = (base: string, n: number) => { const d = new Date(base + "T12:00:00"); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
-
-function ResumoIA({ itens }: { itens: Mkt[] }) {
-  const gerar = useServerFn(gerarResumoSemanal);
-  const [texto, setTexto] = useState("");
-  const [quando, setQuando] = useState("");
-  const [erro, setErro] = useState("");
-  const [carregando, setCarregando] = useState(false);
-  useEffect(() => { supabase.from("mkt_resumos").select("texto, created_at").order("created_at", { ascending: false }).limit(1).then(({ data }) => { const d = data?.[0]; if (d) { setTexto(d.texto); setQuando(new Date(d.created_at).toLocaleString("pt-BR")); } }); }, []);
-  const hoje = hojeLocal(), ini = diaMenos(hoje, 6), iniAnt = diaMenos(hoje, 13);
-  const semana = itens.filter((i) => i.data >= ini && i.data <= hoje);
-  const anterior = itens.filter((i) => i.data >= iniAnt && i.data < ini);
-  async function run() {
-    setCarregando(true); setErro("");
-    const nomes = [...new Set(semana.map((i) => i.produto))];
-    try {
-      const r = await gerar({ data: {
-        periodo: `${ini} a ${hoje}`,
-        produtos: nomes.map((p) => { const t = somaDia(semana.filter((i) => i.produto === p)); const lucro = t.faturamento - t.anuncios - t.operacao; return { produto: p, ...t, lucro, margem: t.faturamento ? +(lucro / t.faturamento).toFixed(3) : 0 }; }),
-        dias: semana.map((i) => ({ data: i.data, produto: i.produto, faturamento: i.faturamento, anuncios: i.anuncios, operacao: i.operacao, resultado: i.faturamento - i.anuncios - i.operacao })),
-        semanaAnterior: somaDia(anterior),
-      } });
-      if (r.erro) setErro(r.erro);
-      else { const q = new Date().toLocaleString("pt-BR"); setTexto(r.texto); setQuando(q); await supabase.from("mkt_resumos").insert({ periodo: `${ini} a ${hoje}`, texto: r.texto }); }
-    } catch { setErro("Não foi possível gerar o resumo agora."); }
-    setCarregando(false);
-  }
-  return (
-    <div className="rounded-xl border border-chart-3/40 bg-card p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="font-display flex items-center gap-2 text-lg font-semibold"><Sparkles size={18} className="text-chart-3" />Resumo semanal com IA</h2>
-          <p className="text-xs text-muted-foreground">Últimos 7 dias ({ini.split("-").reverse().join("/")} a {hoje.split("-").reverse().join("/")}) · {semana.length} lançamento(s){quando && ` · gerado em ${quando}`}</p>
-        </div>
-        <button onClick={run} disabled={carregando || !semana.length} className="rounded-lg bg-chart-3 px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-40">
-          {carregando ? "Analisando…" : texto ? "Atualizar resumo" : "Gerar resumo"}
-        </button>
-      </div>
-      {!semana.length && <p className="mt-3 text-sm text-muted-foreground">Sem lançamentos nos últimos 7 dias.</p>}
-      {erro && <p className="mt-3 text-sm text-destructive">{erro}</p>}
-      {texto && <div className="mt-4 space-y-1 text-sm leading-relaxed">{texto.split("\n").map((l, i) => {
-        const t = l.replace(/\*\*/g, "");
-        if (/^#{1,3} /.test(t)) return <h3 key={i} className="font-display pt-3 text-base font-semibold text-chart-3">{t.replace(/^#+ /, "")}</h3>;
-        if (/^\s*[-*] /.test(t)) return <p key={i} className="pl-4 before:mr-2 before:content-['•']">{t.replace(/^\s*[-*] /, "")}</p>;
-        return t.trim() ? <p key={i}>{t}</p> : null;
-      })}</div>}
-    </div>
-  );
-}
-
-function ContasTab({ contas, setContas, transf, setTransf, despesas, resumo, onRetirada, onExcluirRetirada }: { contas: Conta[]; setContas: React.Dispatch<React.SetStateAction<Conta[]>>; transf: Transf[]; setTransf: React.Dispatch<React.SetStateAction<Transf[]>>; despesas: Despesa[]; resumo: ResumoConta[]; onRetirada: (d: Despesa) => void; onExcluirRetirada: (id: string) => void }) {
-  const hoje = hojeLocal();
-  const [aberta, setAberta] = useState<string | null>(null);
-  const [erroRetirada, setErroRetirada] = useState("");
-  const retiradas = despesas.filter((d) => d.tipo === PRO_LABORE).sort((a, b) => b.data.localeCompare(a.data));
-  const de = (c?: string) => contaDaLista(contas, c); // untagged/old entries fall into the first account
-  function addConta(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault(); const f = new FormData(e.currentTarget);
-    setContas((s) => [...s, { id: uid(), nome: String(f.get("nome")), tipo: String(f.get("tipo")), inicial: Number(f.get("inicial") || 0) }]); e.currentTarget.reset();
-  }
-  function transferir(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault(); const f = new FormData(e.currentTarget); const t = { id: uid(), data: String(f.get("data")), de: String(f.get("de")), para: String(f.get("para")), valor: Number(f.get("valor")) };
-    if (t.de === t.para || !(t.valor > 0)) return alert("Escolha contas diferentes e um valor maior que zero.");
-    setTransf((s) => [...s, t]); (e.currentTarget.elements.namedItem("valor") as HTMLInputElement).value = "";
-  }
-  function retirar(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const f = new FormData(form);
-    const conta = String(f.get("conta") ?? "");
-    try {
-      if (!contas.some((c) => c.id === conta)) throw new Error("Escolha uma conta válida.");
-      onRetirada(criarRetirada({ id: uid(), data: String(f.get("data") ?? ""), socio: String(f.get("socio") ?? ""), valor: Number(f.get("valor")), conta }));
-      setErroRetirada("");
-      form.reset();
-    } catch (error) {
-      setErroRetirada(error instanceof Error ? error.message : "Não foi possível registrar a retirada.");
-    }
-  }
-  const remover = (c: Conta) => {
-    if (contas.length === 1) return alert("Mantenha pelo menos uma conta.");
-    if (confirm(`Remover a conta "${c.nome}"? Lançamentos dela passam para a primeira conta da lista.`)) setContas((s) => s.filter((x) => x.id !== c.id));
-  };
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-display text-2xl font-bold">Contas financeiras</h2>
-        <p className="text-sm text-muted-foreground">Saldo consolidado: <span className="font-semibold text-foreground">{brl(saldoTotal(resumo))}</span></p>
-      </div>
-      <BotoesRelatoriosContas resumo={resumo} hoje={hoje} />
-      <section className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {resumo.map(({ conta: c, movimentos: m, entrou, saiu, saldo, pendente: pend, nPendentes: nPend }) => (
-          <div key={c.id} className="rounded-xl border border-border bg-card p-5">
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-3"><span className="rounded-lg bg-primary/10 p-2 text-primary"><Wallet size={18} /></span><div><p className="font-semibold">{c.nome}</p><p className="text-xs text-muted-foreground">{c.tipo}</p></div></div>
-              <button aria-label="Remover conta" onClick={() => remover(c)} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
-            </div>
-            <SaldoConta id={c.id} nome={c.nome} saldo={saldo} entrou={entrou} saiu={saiu} inicial={c.inicial} />
-            {pend > 0 && <div className="mt-3 flex justify-between rounded-lg border border-accent/50 bg-accent/10 px-3 py-2 text-xs text-accent"><span>PENDENTE ({nPend})</span><span className="font-semibold">+{brl(pend)}</span></div>}
-            <button onClick={() => setAberta(aberta === c.id ? null : c.id)} className="mt-3 text-xs font-semibold text-primary underline">{aberta === c.id ? "Ocultar extrato" : `Ver extrato (${m.length})`}</button>
-            {aberta === c.id && <ul className="mt-2 max-h-60 space-y-1 overflow-y-auto text-sm">
-              {m.map((x) => <li key={x.id} className="flex justify-between gap-2 rounded px-1 py-0.5 hover:bg-muted"><span className="truncate">{x.data.split("-").reverse().join("/")} · {x.nome}</span><span className={x.valor >= 0 ? "text-primary" : "text-destructive"}>{brl(x.valor)}</span></li>)}
-              {!m.length && <li className="text-muted-foreground">Sem movimentações.</li>}
-            </ul>}
-          </div>
-        ))}
-      </section>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Nova conta">
-          <form onSubmit={addConta} className="grid gap-2 md:grid-cols-3 md:items-end">
-            <label className="text-sm">Nome<input name="nome" required placeholder="Ex.: Nubank" className={inp2} /></label>
-            <label className="text-sm">Tipo<select name="tipo" className={inp2}>{TIPOS_CONTA.map((t) => <option key={t}>{t}</option>)}</select></label>
-            <label className="text-sm">Saldo inicial (R$)<input name="inicial" type="number" step="any" defaultValue={0} className={inp2} /></label>
-            <button className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground md:col-span-3">Adicionar conta</button>
-          </form>
-        </Card>
-        <Card title="Transferir entre contas">
-          <form onSubmit={transferir} className="grid gap-2 md:grid-cols-2 md:items-end">
-            <label className="text-sm">De<ContaSelect name="de" /></label>
-            <label className="text-sm">Para<ContaSelect name="para" defaultValue={contas[1]?.id} /></label>
-            <label className="text-sm">Valor (R$)<input name="valor" type="number" min="0" step="any" required className={inp2} /></label>
-            <label className="text-sm">Data<input name="data" type="date" defaultValue={hoje} required className={inp2} /></label>
-            <button className="rounded-lg bg-secondary py-2 font-semibold hover:bg-muted md:col-span-2">Transferir</button>
-          </form>
-          <p className="mt-2 text-xs text-muted-foreground">Transferências mudam só o saldo das contas — não contam como receita nem despesa.</p>
-        </Card>
-      </div>
-      <section aria-labelledby="retiradas-titulo" className="space-y-4 border-t border-border pt-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="retiradas-titulo" className="font-display text-xl font-bold">Retiradas de sócios</h2>
-          <span className="text-sm text-muted-foreground">Total pro labore: <span className="font-semibold text-destructive">{brl(retiradas.reduce((s, d) => s + d.valor, 0))}</span></span>
-        </div>
-        <form onSubmit={retirar} className="grid gap-3 md:grid-cols-2 lg:grid-cols-5 lg:items-end">
-          <label className="text-sm">Sócio<input name="socio" required className={inp2} /></label>
-          <label className="text-sm">Sai da conta<ContaSelect name="conta" /></label>
-          <label className="text-sm">Data<input name="data" type="date" defaultValue={hoje} required className={inp2} /></label>
-          <label className="text-sm">Valor (R$)<input name="valor" type="number" min="0.01" step="0.01" required className={inp2} /></label>
-          <Button type="submit" disabled={!contas.length}><TrendingDown />Registrar retirada</Button>
-        </form>
-        {erroRetirada && <p role="alert" className="text-sm text-destructive">{erroRetirada}</p>}
-        {retiradas.length ? <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-left text-muted-foreground"><tr className="border-b border-border"><th className="py-2">Data</th><th>Sócio / descrição</th><th>Conta</th><th>Tipo</th><th className="text-right">Valor</th><th><span className="sr-only">Ações</span></th></tr></thead>
-            <tbody>{retiradas.map((d) => <tr key={d.id} className="border-b border-border/50">
-              <td className="whitespace-nowrap py-3">{d.data.split("-").reverse().join("/")}</td><td>{d.descricao}</td><td>{contas.find((c) => c.id === de(d.conta))?.nome}</td><td>{d.tipo}</td><td className="whitespace-nowrap text-right font-semibold text-destructive">{brl(d.valor)}</td>
-              <td className="text-right"><Button type="button" variant="ghost" size="icon" aria-label={`Excluir ${d.descricao}`} title="Excluir retirada" onClick={() => { if (confirm("Excluir esta retirada? O valor será devolvido ao saldo da conta e removido das despesas.")) onExcluirRetirada(d.id); }}><Trash2 /></Button></td>
-            </tr>)}</tbody>
-          </table>
-        </div> : <p className="text-sm text-muted-foreground">Nenhuma retirada registrada.</p>}
-      </section>
-    </div>
-  );
-}
-
-function CategoriasTab({ cats, setCats, formas, setFormas }: { cats: Cats; setCats: React.Dispatch<React.SetStateAction<Cats>>; formas: string[]; setFormas: React.Dispatch<React.SetStateAction<string[]>> }) {
-  const inp = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
-  const bloco = (k: keyof Cats, titulo: string, fixas: string[]) => (
-    <Card title={titulo}>
-      <form className="mb-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); const f = e.currentTarget; const n = String(new FormData(f).get("nome") ?? "").trim(); if (n && !cats[k].some((c) => c.toLowerCase() === n.toLowerCase())) setCats((s) => ({ ...s, [k]: [...s[k], n] })); f.reset(); }}>
-        <input name="nome" required placeholder="Nova categoria" aria-label={`Nova categoria de ${titulo}`} className={inp} />
-        <button className="shrink-0 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Adicionar</button>
-      </form>
-      <ul className="divide-y divide-border">
-        {cats[k].map((c) => (
-          <li key={c} className="flex items-center justify-between py-2 text-sm">
-            <span>{c}</span>
-            {fixas.includes(c) ? <span className="text-xs text-muted-foreground">automática</span> :
-              <button aria-label={`Excluir ${c}`} onClick={() => setCats((s) => ({ ...s, [k]: s[k].filter((x) => x !== c) }))} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>}
-          </li>
-        ))}
-      </ul>
-    </Card>
-  );
-  return (
-    <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">Excluir uma categoria ou forma só a tira das opções novas; lançamentos antigos continuam com ela.</p>
-      <div className="grid gap-6 md:grid-cols-2">{bloco("receitas", "Receitas", CATS_FIXAS)}{bloco("despesas", "Despesas", TIPOS_FIXOS)}</div>
-      <Card title="Formas de pagamento">
-        <form className="mb-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); const f = e.currentTarget; const n = String(new FormData(f).get("nome") ?? "").trim(); if (n && !formas.some((c) => c.toLowerCase() === n.toLowerCase())) setFormas((s) => [...s, n]); f.reset(); }}>
-          <input name="nome" required placeholder="Nova forma de pagamento" aria-label="Nova forma de pagamento" className={inp} />
-          <button className="shrink-0 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Adicionar</button>
-        </form>
-        <ul className="divide-y divide-border">
-          {formas.map((f) => (
-            <li key={f} className="flex items-center justify-between py-2 text-sm">
-              <span>{f}</span>
-              {formas.length === 1 ? <span className="text-xs text-muted-foreground">última forma</span> :
-                <button aria-label={`Excluir ${f}`} onClick={() => setFormas((s) => s.filter((x) => x !== f))} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>}
-            </li>
-          ))}
-        </ul>
-      </Card>
-    </div>
-  );
-}
-
-function SaldoConta({ id, nome, saldo, entrou, saiu, inicial }: { id: string; nome: string; saldo: number; entrou: number; saiu: number; inicial: number }) {
-  const [oculto, alternar] = useOculto("conta:" + id);
-  return (<>
-    <div className="mt-4 flex items-center gap-2">
-      <p className={`font-display text-3xl font-bold ${saldo >= 0 ? "text-primary" : "text-destructive"}`}>{oculto ? "••••••" : brl(saldo)}</p>
-      <BotaoOcultar oculto={oculto} onClick={alternar} nome={`saldo de ${nome}`} />
-    </div>
-    <p className="mt-1 text-xs text-muted-foreground">{oculto ? "Valores ocultos" : <><span className="text-primary">Entrou {brl(entrou)}</span> · <span className="text-destructive">Saiu {brl(Math.abs(saiu))}</span>{inicial ? ` · Inicial ${brl(inicial)}` : ""}</>}</p>
-  </>);
 }
