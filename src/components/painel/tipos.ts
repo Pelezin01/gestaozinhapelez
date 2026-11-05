@@ -1,17 +1,22 @@
 import { COMPRA } from "@/lib/financial-storage";
 import { PRO_LABORE } from "@/lib/partner-withdrawals";
+import type { Baixa } from "@/lib/estoque-vendas";
 
 export type Categoria = string;
 export type Mkt = { id: string; data: string; produto: string; faturamento: number; anuncios: number; operacao: number; obs: string; conta: string };
 export type Conta = { id: string; nome: string; tipo: string; inicial: number };
 export type Transf = { id: string; data: string; de: string; para: string; valor: number };
 export type Cats = { receitas: string[]; despesas: string[] };
-export type Venda = { id: string; data: string; produto: string; categoria: Categoria; qtd: number; preco: number; custo: number; conta?: string | undefined; forma?: string | undefined; obs?: string | undefined; bruto?: number | undefined; cliente?: string | undefined };
+export type Venda = { id: string; data: string; produto: string; categoria: Categoria; qtd: number; preco: number; custo: number; conta?: string | undefined; forma?: string | undefined; obs?: string | undefined; bruto?: number | undefined; cliente?: string | undefined;
+  /** Units this sale took from the stock, so deleting or editing it gives them back. */
+  baixa?: Baixa | undefined };
 export type Estoque = { id: string; produto: string; qtd: number; custo: number; preco: number; minimo?: number | undefined; sku?: string | undefined };
 export type Pagamento = { id: string; data: string; valor: number; conta?: string | undefined; forma?: string | undefined };
 export type Receber = {
   id: string; cliente: string; descricao: string; valor: number; vencimento: string; pagamentos: Pagamento[]; conta?: string | undefined; forma?: string | undefined;
   venda?: { produto: string; categoria: Categoria; qtd: number; preco: number; custo: number };
+  /** Units the credit sale took from the stock. */
+  baixa?: Baixa | undefined;
 };
 
 export const pagoDe = (r: Receber) => r.pagamentos.reduce((s, p) => s + p.valor, 0);

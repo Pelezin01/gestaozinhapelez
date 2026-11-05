@@ -50,6 +50,7 @@ import { DadosTab } from "@/components/painel/dados";
 import { Avisos, MetasDoMes } from "@/components/painel/avisos";
 import { SaudeTab } from "@/components/painel/saude";
 import { avisar } from "@/lib/avisar";
+import { ajustarEdicao, baixarAoRestaurar, baixarEstoque, devolverEstoque, SEM_BAIXA } from "@/lib/estoque-vendas";
 import { carregarLimites, LIMITES_KEY, LIMITES_PADRAO } from "@/lib/saude";
 
 export const Route = createFileRoute("/_authenticated/")({
@@ -233,9 +234,15 @@ function Dashboard() {
     const it = i.item;
     auditoria.tirarDaLixeira(i);
     switch (i.area) {
-      case "vendas": return repor(setVendas, it as unknown as Venda);
+      case "vendas": { const r = baixarAoRestaurar(estoque, it as unknown as Venda); setEstoque(r.estoque); return repor(setVendas, r.venda); }
       case "despesas": { const d = it as unknown as Despesa; repor(setDespesas, d); return setPagar((s) => religarDespesa(s, d)); }
-      case "receber": return repor(setReceber, it as unknown as Receber);
+      case "receber": {
+        const rec = it as unknown as Receber;
+        if (!rec.venda) return repor(setReceber, rec);
+        const r = baixarAoRestaurar(estoque, { produto: rec.venda.produto, qtd: rec.venda.qtd, baixa: rec.baixa });
+        setEstoque(r.estoque);
+        return repor<Receber>(setReceber, { ...rec, baixa: r.venda.baixa });
+      }
       case "estoque": return repor(setEstoque, it as unknown as Estoque);
       case "contas": return repor(setContas, it as unknown as Conta);
       case "transf": return repor(setTransf, it as unknown as Transf);
@@ -264,6 +271,29 @@ function Dashboard() {
     // Keeps the link: restoring that expense from the trash pays the bill again (never twice).
     setPagar((s) => s.map((x) => (x.id === c.id ? reabrirPorExclusao(x) : x)));
   }
+  /* ---------- sales and stock: deleting or editing a sale gives its units back ---------- */
+  function excluirVenda(id: string) {
+    const v = vendas.find((x) => x.id === id);
+    if (!v) return;
+    const r = devolverEstoque(estoque, v);
+    if (r.devolvido) setEstoque(r.estoque);
+    setVendas((s) => s.filter((x) => x.id !== id));
+  }
+  function editarVenda(v: Venda) {
+    const antes = vendas.find((x) => x.id === v.id);
+    if (!antes) return;
+    const r = ajustarEdicao(estoque, antes, v);
+    if (r.estoque !== estoque) setEstoque(r.estoque);
+    setVendas((s) => s.map((x) => (x.id === v.id ? r.venda : x)));
+  }
+  function excluirReceber(rec: Receber) {
+    if (rec.venda) {
+      const r = devolverEstoque(estoque, { produto: rec.venda.produto, qtd: rec.venda.qtd, baixa: rec.baixa });
+      if (r.devolvido) setEstoque(r.estoque);
+    }
+    setReceber((s) => s.filter((x) => x.id !== rec.id));
+  }
+
   /** Deleting an expense that paid a bill reopens the bill, so both lists stay consistent. */
   const excluirDespesa = (id: string) => {
     setDespesas((s) => s.filter((x) => x.id !== id));
@@ -358,7 +388,7 @@ function Dashboard() {
   const nomesClientes = [...new Set([...contatos.filter((c) => c.tipo !== "fornecedor").map((c) => c.nome), ...receber.map((r) => r.cliente)])].sort((a, b) => a.localeCompare(b, "pt-BR"));
   const nomesFornecedores = [...new Set([...contatos.filter((c) => c.tipo !== "cliente").map((c) => c.nome), ...pagar.map((c) => c.fornecedor ?? ""), ...pedidos.map((p) => p.supplier ?? "")])].filter(Boolean).sort((a, b) => a.localeCompare(b, "pt-BR"));
   function lancarDoExtrato(l: LinhaExtrato, conta: string, categoria: string) {
-    if (l.valor >= 0) setVendas((s) => [...s, { id: uid(), data: l.data, produto: l.descricao, categoria, qtd: 1, preco: l.valor, custo: 0, conta }]);
+    if (l.valor >= 0) setVendas((s) => [...s, { id: uid(), data: l.data, produto: l.descricao, categoria, qtd: 1, preco: l.valor, custo: 0, conta, baixa: SEM_BAIXA }]);
     else setDespesas((s) => [...s, { id: uid(), data: l.data, descricao: l.descricao, tipo: categoria, valor: -l.valor, conta }]);
   }
 
@@ -435,7 +465,7 @@ function Dashboard() {
         {aba === "estoque" && <ProdutosTab itens={estoque} setItens={setEstoque} contas={contas} formas={formas} hoje={hojeLocal} compra={COMPRA} onCompra={(d) => setDespesas((x) => [d, ...x])} />}
         {aba === "transacoes" && <TransacoesTab vendas={vendas} recebidas={vendasRecebidas} vendasMkt={vendasMkt} despesas={despesas} despMkt={despMkt} transf={transf}
           contas={contas} contaPadrao={contas[0]?.id ?? ""} categorias={cats.receitas} tipos={cats.despesas} formas={formas} noPeriodo={(d) => dentroPeriodo(d, intervalo)}
-          onEditVenda={(v) => setVendas((s) => s.map((x) => x.id === v.id ? v : x))} onDelVenda={(id) => setVendas((s) => s.filter((x) => x.id !== id))}
+          onEditVenda={editarVenda} onDelVenda={excluirVenda}
           onEditDespesa={(d) => setDespesas((s) => s.map((x) => x.id === d.id ? d : x))} onDelDespesa={excluirDespesa}
           onDelTransf={(id) => setTransf((s) => s.filter((x) => x.id !== id))} />}
         {aba === "marketing" && <>
@@ -444,7 +474,7 @@ function Dashboard() {
         </>}
         {aba === "pedidos" && <Pedidos products={estoque.map((e) => ({ id: e.id, name: e.produto, cost_price: e.custo, price: e.preco }))} />}
         {aba === "categorias" && <CategoriasTab cats={cats} setCats={setCats} formas={formas} setFormas={setFormas} />}
-        {aba === "receber" && <ReceberTab itens={receber} setItens={setReceber} />}
+        {aba === "receber" && <ReceberTab itens={receber} setItens={setReceber} onExcluir={excluirReceber} />}
         {aba === "emprestimos" && <EmprestimosTab hoje={hojeLocal()} itens={emprestimos} setItens={setEmprestimos} contas={contas} />}
         {aba === "pagar" && <ContasPagarTab itens={pagar} setItens={setPagar} recorrentes={recorrentes} setRecorrentes={setRecorrentes} fornecedores={nomesFornecedores} onPagar={pagarContaPagar} onDesfazer={desfazerContaPagar} />}
         {aba === "saude" && <SaudeTab resumo={resumoContas} vendas={todasV} despesas={todasD} receber={receberAbertos} emprestimosAReceber={emprestimosAbertos.reduce((s, e) => s + e.resta, 0)}
@@ -552,7 +582,7 @@ function Dashboard() {
                   <div><p className="font-medium">{r.nome}</p><p className="text-xs text-muted-foreground">{r.data.split("-").reverse().join("/")}</p></div>
                   <div className="flex items-center gap-2">
                     <span className={r.valor >= 0 ? "text-primary" : "text-destructive"}>{brl(r.valor)}</span>
-                    <button aria-label="Excluir" onClick={() => r.tipo === "venda" ? setVendas((v) => v.filter((x) => x.id !== r.id)) : excluirDespesa(r.id)} className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
+                    <button aria-label="Excluir" onClick={() => r.tipo === "venda" ? excluirVenda(r.id) : excluirDespesa(r.id)} className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
                   </div>
                 </li>
               ))}
@@ -569,9 +599,11 @@ function Dashboard() {
 
       {modal && <Modal onClose={() => setModal(false)} produtos={[...new Set(vendas.map((v) => v.produto))]}
         estoque={estoque} onVenda={(v, fiado) => {
-          if (!fiado) setVendas((s) => [...s, v]);
-          setEstoque((s) => s.map((e) => e.produto === v.produto ? { ...e, qtd: Math.max(0, e.qtd - v.qtd) } : e));
-          if (fiado) setReceber((s) => [...s, { id: uid(), cliente: fiado.cliente, descricao: `${v.produto} ×${v.qtd}`, valor: v.qtd * v.preco, vencimento: fiado.vencimento, conta: v.conta, forma: fiado.forma,
+          const b = baixarEstoque(estoque, v.produto, v.qtd);
+          if (b.baixa) setEstoque(b.estoque);
+          const baixa = b.baixa ?? SEM_BAIXA;
+          if (!fiado) setVendas((s) => [...s, { ...v, baixa }]);
+          if (fiado) setReceber((s) => [...s, { baixa, id: uid(), cliente: fiado.cliente, descricao: `${v.produto} ×${v.qtd}`, valor: v.qtd * v.preco, vencimento: fiado.vencimento, conta: v.conta, forma: fiado.forma,
             pagamentos: fiado.entrada > 0 ? [{ id: uid(), data: v.data, valor: Math.min(fiado.entrada, v.qtd * v.preco), conta: v.conta, forma: fiado.forma }] : [], venda: { produto: v.produto, categoria: v.categoria, qtd: v.qtd, preco: v.preco, custo: v.custo } }]);
         }} onDespesa={(d) => setDespesas((s) => [...s, d])} onTransf={(t) => setTransf((s) => [...s, t])}
         clientes={nomesClientes} fornecedores={nomesFornecedores} onContaPagar={(c) => setPagar((s) => [...s, c])} />}

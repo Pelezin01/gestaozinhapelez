@@ -25,10 +25,19 @@ describe("mensagens de confirmação", () => {
     const comDespesa = [...desfeito, ...mudancasDaLista("despesas", [{ id: "d", descricao: "Luz", tipo: "Outros", valor: 90, data: "2026-11-05" }], [])];
     expect(mensagemDasMudancas(comDespesa)?.desfazer?.item.id).toBe("d");
   });
+  it("apagar uma venda que devolveu estoque fala das duas coisas e mantém o Desfazer", () => {
+    const trem = { id: "v", produto: "trem", qtd: 1, preco: 50, custo: 20, data: "2026-11-05", categoria: "Físico" };
+    const m = [...mudancasDaLista("vendas", [trem], []), ...mudancasDaLista("estoque", [{ id: "t", produto: "trem", qtd: 0 }], [{ id: "t", produto: "trem", qtd: 1 }])];
+    const msg = mensagemDasMudancas(m)!;
+    expect(msg).toMatchObject({ titulo: "Excluído", descricao: "Venda: trem ×1. Fica 30 dias na lixeira. Estoque de trem: 0 → 1." });
+    expect(msg.desfazer?.item.id).toBe("v");
+  });
   it("várias mudanças juntas", () => {
     expect(mensagemDasMudancas(mudancasDaLista("vendas", [venda("a"), venda("b")], []))).toMatchObject({ titulo: "2 itens excluídos" });
     expect(mensagemDasMudancas([...mudancasDaLista("vendas", [], [venda("a")]), ...mudancasDaLista("estoque", [{ id: "p", produto: "Vela", qtd: 5 }], [{ id: "p", produto: "Vela", qtd: 4 }])]))
-      .toMatchObject({ titulo: "2 alterações salvas", descricao: "Venda, Produto" });
+      .toMatchObject({ titulo: "Salvo", descricao: "Venda: Vela ×1. Estoque de Vela: 5 → 4." });
+    expect(mensagemDasMudancas([...mudancasDaLista("vendas", [], [venda("a")]), ...mudancasDaLista("contas", [], [{ id: "c", nome: "Banco" }])]))
+      .toMatchObject({ titulo: "2 alterações salvas", descricao: "Venda, Conta" });
   });
 });
 

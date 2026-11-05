@@ -88,6 +88,24 @@ describe("painel completo", () => {
       expect(screen.getAllByRole("heading", { level: 1, name: aba }).length).toBeGreaterThan(0);
     }
 
+    // Selling a product takes it from stock; deleting the sale gives it back; restoring takes it again.
+    const estoqueDe = (id: string) => (JSON.parse(localStorage.getItem("painel-estoque-receber-v1")!) as { estoque: { id: string; qtd: number }[] }).estoque.find((p) => p.id === id)!.qtd;
+    await act(async () => { fireEvent.click(within(menu).getByRole("button", { name: nomeAba("Painel") })); });
+    fireEvent.click(screen.getAllByRole("button", { name: /Nova transação/ })[0]!);
+    fireEvent.change(screen.getByLabelText("Produto"), { target: { value: "p2" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Salvar transação" })); });
+    expect(estoqueDe("p2")).toBe(3);
+    await act(async () => { fireEvent.click(within(menu).getByRole("button", { name: nomeAba("Transações") })); });
+    const venda = screen.getByText("Difusor").closest("tr")!;
+    await act(async () => { fireEvent.click(within(venda).getByRole("button", { name: "Excluir transação" })); });
+    expect(estoqueDe("p2")).toBe(4);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(toasts.info).toHaveBeenLastCalledWith("Excluído", expect.objectContaining({ description: expect.stringContaining("Estoque de Difusor: 3 → 4") }));
+    // "Desfazer" on the notification brings the sale back and takes the unit again.
+    await act(async () => { (toasts.info.mock.calls.at(-1)![1] as { action: { onClick: () => void } }).action.onClick(); });
+    expect(estoqueDe("p2")).toBe(3);
+    expect(screen.getByText("Difusor")).toBeTruthy();
+
     // Paying a bill becomes an expense; deleting it sends it to the trash and the history.
     await act(async () => { fireEvent.click(within(menu).getByRole("button", { name: nomeAba("Contas a pagar") })); });
     fireEvent.click(screen.getAllByRole("button", { name: "Pagar" })[0]!);

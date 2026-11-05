@@ -6,7 +6,7 @@ import { ContaSelect, FormaSelect } from "@/components/painel/contexto";
 import { Card, Kpi } from "@/components/painel/ui";
 import { inp2, pagoDe, restaDe, type Receber } from "@/components/painel/tipos";
 
-export function ReceberTab({ itens, setItens }: { itens: Receber[]; setItens: React.Dispatch<React.SetStateAction<Receber[]>> }) {
+export function ReceberTab({ itens, setItens, onExcluir }: { itens: Receber[]; setItens: React.Dispatch<React.SetStateAction<Receber[]>>; onExcluir?: (r: Receber) => void }) {
   const hoje = hojeLocal();
   const abertos = itens.filter((i) => restaDe(i) > 0);
   const vencidos = abertos.filter((i) => i.vencimento < hoje);
@@ -62,7 +62,7 @@ export function ReceberTab({ itens, setItens }: { itens: Receber[]; setItens: Re
                   <div className="flex items-center gap-2">
                     {venc && <span className="rounded-full bg-destructive/20 px-2 py-0.5 text-xs text-destructive">Vencida</span>}
                     {quitada && <span className="rounded-full bg-primary/20 px-2 py-0.5 text-xs text-primary">Quitada</span>}
-                    <button aria-label="Excluir" onClick={() => confirm("Excluir esta conta e seus pagamentos?") && setItens((s) => s.filter((x) => x.id !== i.id))} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
+                    <button aria-label="Excluir" onClick={() => { if (!confirm(i.venda ? "Excluir esta conta e seus pagamentos? Os produtos voltam para o estoque." : "Excluir esta conta e seus pagamentos?")) return; if (onExcluir) onExcluir(i); else setItens((s) => s.filter((x) => x.id !== i.id)); }} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
                   </div>
                 </div>
                 <div className="h-2 rounded-full bg-muted"><div className="h-2 rounded-full bg-primary" style={{ width: `${i.valor ? (pago / i.valor) * 100 : 0}%` }} /></div>

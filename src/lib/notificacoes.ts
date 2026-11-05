@@ -20,6 +20,15 @@ export function mensagemDasMudancas(mudancas: Mudanca[]): Mensagem | null {
     const despesa = mudancas.find((m) => m.area === "despesas" && m.acao === "excluiu");
     return { tipo: "info", titulo: "Pagamento desfeito", descricao: `${nome} voltou a ficar em aberto${despesa ? " e a despesa foi para a lixeira" : ""}.`, desfazer: despesa };
   }
+  // A sale (or credit sale) that also moved the stock: one message about the sale, plus the stock change.
+  const estoque = mudancas.filter((m) => m.area === "estoque" && m.acao === "editou" && (m.detalhe ?? "").startsWith("estoque:"));
+  const outras = mudancas.filter((m) => !estoque.includes(m));
+  if (estoque.length && outras.length === 1 && (outras[0]!.area === "vendas" || outras[0]!.area === "receber")) {
+    const base = mensagemDasMudancas(outras)!;
+    const nota = estoque.map((m) => `Estoque de ${descreverItem("estoque", m.item).descricao}: ${(m.detalhe ?? "").replace(/^estoque: /, "")}`).join("; ");
+    const texto = base.descricao ?? "";
+    return { ...base, descricao: `${texto}${texto.endsWith(".") ? "" : "."} ${nota}.` };
+  }
   if (mudancas.length === 1) {
     const m = mudancas[0]!;
     const nome = `${NOME_AREA[m.area]}: ${descreverItem(m.area, m.item).descricao}`;
