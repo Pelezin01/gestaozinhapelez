@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
+const toasts = vi.hoisted(() => ({ success: vi.fn(), info: vi.fn(), error: vi.fn() }));
+vi.mock("sonner", () => ({ toast: toasts }));
 import { SaudeTab } from "@/components/painel/saude";
 import { hojeLocal, somarDias } from "@/lib/formatar";
 import { COMPRA } from "@/lib/financial-storage";
@@ -58,6 +60,8 @@ describe("Saúde da empresa", () => {
     fireEvent.change(screen.getByLabelText("Reserva mínima de caixa (R$)"), { target: { value: "5000" } });
     fireEvent.click(screen.getByRole("button", { name: /Salvar limites/ }));
     expect(screen.getByText("Caixa abaixo do mínimo que você definiu")).toBeTruthy();
+    // The save is confirmed on screen, so it never looks like the button did nothing.
+    expect(toasts.success).toHaveBeenCalledWith("Limites salvos", expect.objectContaining({ description: expect.stringMatching(/5.000,00/) }));
     expect(screen.getAllByText("Crítico").length).toBeGreaterThan(0);
   });
 });

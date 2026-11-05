@@ -8,6 +8,7 @@ import {
   type Limites, type Movimento, type Sinal,
 } from "@/lib/saude";
 import type { ResumoConta } from "@/lib/account-balances";
+import { avisar } from "@/lib/avisar";
 import { Card } from "@/components/painel/ui";
 import { tip } from "@/components/painel/graficos";
 import { inp2 } from "@/components/painel/tipos";
@@ -176,7 +177,9 @@ export function SaudeTab({ resumo, vendas, despesas, receber, emprestimosARecebe
       <Card title="Seus limites">
         <form key={JSON.stringify(limites)} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 lg:items-end" onSubmit={(e) => {
           e.preventDefault(); const f = new FormData(e.currentTarget); const n = (k: string) => { const v = String(f.get(k) ?? "").trim(); return v === "" ? undefined : Math.max(0, Number(v)); };
-          setLimites({ caixaMinimo: n("caixaMinimo"), diasCaixa: n("diasCaixa") ?? 30, margemMinima: (n("margemMinima") ?? 10) / 100, prazoReceberMax: n("prazoReceberMax") ?? 30, diasEstoqueMax: n("diasEstoqueMax") ?? 90 });
+          const novo = { caixaMinimo: n("caixaMinimo"), diasCaixa: n("diasCaixa") ?? 30, margemMinima: (n("margemMinima") ?? 10) / 100, prazoReceberMax: n("prazoReceberMax") ?? 30, diasEstoqueMax: n("diasEstoqueMax") ?? 90 };
+          setLimites(novo);
+          avisar("sucesso", "Limites salvos", novo.caixaMinimo !== undefined ? `Reserva mínima de ${brl(novo.caixaMinimo)}. Semáforos e avisos já usam os novos valores.` : "Semáforos e avisos já usam os novos valores.");
         }}>
           <label className="text-sm">Reserva mínima de caixa (R$)<input name="caixaMinimo" type="number" min="0" step="0.01" placeholder="Ex.: 5000" defaultValue={limites.caixaMinimo} className={inp2} /></label>
           <label className="text-sm">Dias de caixa ideais<input name="diasCaixa" type="number" min="1" step="1" defaultValue={limites.diasCaixa} className={inp2} /></label>

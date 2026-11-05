@@ -4,6 +4,7 @@ import { brl, dataBR } from "@/lib/formatar";
 import { conciliar, decodificar, detectarColunas, lerCSV, lerOFX, linhasDoCSV, type Conciliados, type LinhaExtrato, type MapaColunas } from "@/lib/conciliacao";
 import type { ResumoConta } from "@/lib/account-balances";
 import { CatsCtx } from "@/components/painel/contextos";
+import { avisar } from "@/lib/avisar";
 import { Card } from "@/components/painel/ui";
 import { inp2 } from "@/components/painel/tipos";
 
@@ -44,6 +45,7 @@ export function ConciliacaoTab({ resumo, conciliados, setConciliados, onLancar }
     if (linhaId) atual[movId] = linhaId; else delete atual[movId];
     return { ...c, [id]: atual };
   });
+  const confirmarPar = (movId: string, linhaId: string | null) => { salvarPar(movId, linhaId); avisar(linhaId ? "sucesso" : "info", linhaId ? "Lançamento conferido" : "Conferência desfeita"); };
   const colunas = csv?.tabela[0]?.map((c, i) => (csv.cab ? c || `Coluna ${i + 1}` : `Coluna ${i + 1} (${c.slice(0, 18)})`)) ?? [];
 
   return (
@@ -88,7 +90,7 @@ export function ConciliacaoTab({ resumo, conciliados, setConciliados, onLancar }
                   <div className="flex items-center gap-3">
                     <span className={`font-semibold ${l.valor >= 0 ? "text-primary" : "text-destructive"}`}>{brl(l.valor)}</span>
                     <button onClick={() => setLancando(lancando === l.id ? null : l.id)} className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground"><Plus size={13} />Lançar</button>
-                    <button onClick={() => setIgnoradas((s) => new Set(s).add(l.id))} className="text-xs text-muted-foreground hover:text-foreground">Ignorar</button>
+                    <button onClick={() => { setIgnoradas((s) => new Set(s).add(l.id)); avisar("info", "Linha ignorada", l.descricao); }} className="text-xs text-muted-foreground hover:text-foreground">Ignorar</button>
                   </div>
                 </div>
                 {lancando === l.id && <form className="mt-2 flex flex-wrap items-end gap-2 rounded-lg bg-muted/40 p-2" onSubmit={(e) => { e.preventDefault(); onLancar(l, conta?.conta.id ?? "", String(new FormData(e.currentTarget).get("categoria"))); setLancando(null); }}>
@@ -116,8 +118,8 @@ export function ConciliacaoTab({ resumo, conciliados, setConciliados, onLancar }
                 <div className="flex items-center gap-3">
                   <span className={mov.valor >= 0 ? "text-primary" : "text-destructive"}>{brl(mov.valor)}</span>
                   {confirmado
-                    ? <button onClick={() => salvarPar(mov.id, null)} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-destructive"><Link2Off size={13} />Desfazer</button>
-                    : <button onClick={() => salvarPar(mov.id, linha.id)} className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"><Link2 size={13} />Confirmar</button>}
+                    ? <button onClick={() => confirmarPar(mov.id, null)} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-destructive"><Link2Off size={13} />Desfazer</button>
+                    : <button onClick={() => confirmarPar(mov.id, linha.id)} className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"><Link2 size={13} />Confirmar</button>}
                 </div>
               </li>
             ))}

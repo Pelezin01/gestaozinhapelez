@@ -12,6 +12,8 @@ const tabela = () => {
   chain["then"] = (ok: (v: typeof r) => unknown) => Promise.resolve(r).then(ok);
   return chain;
 };
+const toasts = vi.hoisted(() => ({ success: vi.fn(), info: vi.fn(), error: vi.fn() }));
+vi.mock("sonner", () => ({ toast: toasts }));
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     from: () => tabela(),
@@ -75,6 +77,11 @@ describe("painel completo", () => {
     expect(screen.getByText(/produto\(s\) com estoque baixo/)).toBeTruthy();
     expect(JSON.parse(localStorage.getItem("painel-contas-pagar-v1")!).some((c: { descricao: string }) => c.descricao === "Internet")).toBe(true);
 
+    // Opening the panel (and the recurring bill created on load) shows no confirmation.
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(toasts.success).not.toHaveBeenCalled();
+    expect(toasts.info).not.toHaveBeenCalled();
+
     const menu = screen.getByRole("navigation", { name: "Seções do painel" });
     for (const aba of ABAS) {
       await act(async () => { fireEvent.click(within(menu).getByRole("button", { name: nomeAba(aba) })); await new Promise((r) => setTimeout(r, 10)); });
@@ -87,6 +94,8 @@ describe("painel completo", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirmar pagamento" })); });
     const fin = () => JSON.parse(localStorage.getItem("painel-financeiro-v1")!) as { despesas: { descricao: string; id: string }[] };
     expect(fin().despesas.some((d) => d.descricao === "Conta de luz")).toBe(true);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(toasts.success).toHaveBeenLastCalledWith("Pagamento registrado", expect.anything());
 
     await act(async () => { fireEvent.click(within(menu).getByRole("button", { name: nomeAba("Transações") })); });
     const linha = screen.getByText("Conta de luz").closest("tr")!;
@@ -96,6 +105,10 @@ describe("painel completo", () => {
     expect(JSON.parse(localStorage.getItem("painel-contas-pagar-v1")!).find((c: { id: string }) => c.id === "c1").pagoEm).toBeUndefined();
     const lixeira = JSON.parse(localStorage.getItem("painel-lixeira-v1")!);
     expect(lixeira.some((i: { descricao: string }) => i.descricao === "Conta de luz")).toBe(true);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    // Deleting shows "Excluído" with an undo button; it is tested for real below via the trash, so here we only check the message.
+    const ultimo = toasts.info.mock.calls.at(-1)!;
+    expect(ultimo[1]).toMatchObject({ action: { label: "Desfazer" } });
 
     // Restore from the trash.
     await act(async () => { fireEvent.click(within(menu).getByRole("button", { name: nomeAba("Dados e backup") })); });

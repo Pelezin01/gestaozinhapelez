@@ -34,7 +34,7 @@ import { calcularEmprestimo } from "@/lib/loans";
 import { usePersistente } from "@/hooks/usePersistente";
 import { useAuditoria, useObservar } from "@/hooks/useAuditoria";
 import type { ItemLixeira } from "@/lib/auditoria";
-import { carregarPagar, carregarRecorrentes, desfazerPagamento, gerarRecorrentes, pagarConta, reabrirPorExclusao, religarDespesa, vencendo, PAGAR_KEY, RECORRENTES_KEY, type ContaPagar } from "@/lib/contas-pagar";
+import { carregarPagar, carregarRecorrentes, gerarRecorrentes, pagarConta, reabrirPorExclusao, religarDespesa, vencendo, PAGAR_KEY, RECORRENTES_KEY, type ContaPagar } from "@/lib/contas-pagar";
 import { carregarContatos, CONTATOS_KEY, type Contato } from "@/lib/contatos";
 import { carregarConfigPE, carregarMetas, dreDoMes, metaDoMes, progressoMeta, ultimosMeses, METAS_KEY, PE_KEY } from "@/lib/relatorios";
 import { CONCILIACAO_KEY, type Conciliados, type LinhaExtrato } from "@/lib/conciliacao";
@@ -49,6 +49,7 @@ import { ContatosTab } from "@/components/painel/contatos";
 import { DadosTab } from "@/components/painel/dados";
 import { Avisos, MetasDoMes } from "@/components/painel/avisos";
 import { SaudeTab } from "@/components/painel/saude";
+import { avisar } from "@/lib/avisar";
 import { carregarLimites, LIMITES_KEY, LIMITES_PADRAO } from "@/lib/saude";
 
 export const Route = createFileRoute("/_authenticated/")({
@@ -136,11 +137,13 @@ function Dashboard() {
       const { error } = await supabase.from("mkt_produtos").insert({ nome });
       if (error) { setMktErro("Não foi possível salvar o produto."); return; }
       setMktProds((s) => [...s, nome]);
+      avisar("sucesso", "Produto de marketing salvo", nome);
     },
     delProd: async (nome: string) => {
       const { error } = await supabase.from("mkt_produtos").delete().eq("nome", nome);
       if (error) { setMktErro("Não foi possível remover."); return; }
       setMktProds((s) => s.filter((x) => x !== nome));
+      avisar("info", "Produto de marketing removido", nome);
     },
   };
   const [contas, setContas] = useState<Conta[]>([]);
@@ -248,6 +251,8 @@ function Dashboard() {
     }
   }
 
+  auditoria.restaurarRef.current = restaurar;
+
   /* ---------- bills to pay ---------- */
   function pagarContaPagar(c: ContaPagar, data: string, conta: string, forma: string) {
     const r = pagarConta(c, data, conta, forma, uid);
@@ -256,7 +261,8 @@ function Dashboard() {
   }
   function desfazerContaPagar(c: ContaPagar) {
     setDespesas((s) => s.filter((d) => d.id !== c.despesaId));
-    setPagar((s) => s.map((x) => (x.id === c.id ? desfazerPagamento(x) : x)));
+    // Keeps the link: restoring that expense from the trash pays the bill again (never twice).
+    setPagar((s) => s.map((x) => (x.id === c.id ? reabrirPorExclusao(x) : x)));
   }
   /** Deleting an expense that paid a bill reopens the bill, so both lists stay consistent. */
   const excluirDespesa = (id: string) => {

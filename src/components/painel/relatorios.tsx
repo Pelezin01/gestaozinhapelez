@@ -7,6 +7,7 @@ import {
 } from "@/lib/relatorios";
 import { baixarArquivo } from "@/lib/exportar";
 import type { DadosPDF } from "@/lib/pdf";
+import { avisar } from "@/lib/avisar";
 import { Card } from "@/components/painel/ui";
 import { inp2 } from "@/components/painel/tipos";
 
@@ -35,6 +36,7 @@ export function RelatoriosTab(props: {
         anoAnterior: dreDoMes(props.vendas, props.despesas, somarMeses(mes, -12)), ranking: rankingProdutos(props.vendas, `${mes}-01`, `${mes}-31`), ...props.extrasPDF,
       });
       baixarArquivo(blob, `relatorio-${mes}.pdf`);
+      avisar("sucesso", "PDF gerado", `Relatório de ${mesLongo(mes)} baixado.`);
     } catch { setErroPDF("Não foi possível gerar o PDF. Tente de novo."); }
     setGerando(false);
   }
@@ -151,18 +153,18 @@ function MetasSecao({ vendas, despesas, mes, hoje, metas, setMetas }: { vendas: 
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Meta padrão (todo mês)">
-          <form key={JSON.stringify(metas.padrao)} className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); setMetas((s) => ({ ...s, padrao: { faturamento: num(f.get("fat")), lucro: num(f.get("lucro")) } })); }}>
+          <form key={JSON.stringify(metas.padrao)} className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); setMetas((s) => ({ ...s, padrao: { faturamento: num(f.get("fat")), lucro: num(f.get("lucro")) } })); avisar("sucesso", "Meta padrão salva", "Vale para todos os meses sem meta própria."); }}>
             <label className="text-sm">Faturamento (R$)<input name="fat" type="number" min="0" step="0.01" defaultValue={metas.padrao.faturamento} className={inp2} /></label>
             <label className="text-sm">Lucro líquido (R$)<input name="lucro" type="number" min="0" step="0.01" defaultValue={metas.padrao.lucro} className={inp2} /></label>
             <button className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground sm:col-span-2"><Target size={15} className="mr-1 inline" />Salvar meta padrão</button>
           </form>
         </Card>
         <Card title={`Meta só de ${mesLongo(mes)}`}>
-          <form key={mes + JSON.stringify(proprio ?? {})} className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); setMetas((s) => ({ ...s, meses: { ...s.meses, [mes]: { faturamento: num(f.get("fat")), lucro: num(f.get("lucro")) } } })); }}>
+          <form key={mes + JSON.stringify(proprio ?? {})} className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); setMetas((s) => ({ ...s, meses: { ...s.meses, [mes]: { faturamento: num(f.get("fat")), lucro: num(f.get("lucro")) } } })); avisar("sucesso", "Meta do mês salva", mesLongo(mes)); }}>
             <label className="text-sm">Faturamento (R$)<input name="fat" type="number" min="0" step="0.01" defaultValue={proprio?.faturamento} placeholder={metas.padrao.faturamento ? `Padrão: ${metas.padrao.faturamento}` : ""} className={inp2} /></label>
             <label className="text-sm">Lucro líquido (R$)<input name="lucro" type="number" min="0" step="0.01" defaultValue={proprio?.lucro} placeholder={metas.padrao.lucro ? `Padrão: ${metas.padrao.lucro}` : ""} className={inp2} /></label>
             <button className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground sm:col-span-2">Salvar meta do mês</button>
-            {proprio && <button type="button" onClick={() => setMetas((s) => { const { [mes]: _x, ...resto } = s.meses; return { ...s, meses: resto }; })} className="text-xs text-muted-foreground underline sm:col-span-2">Usar a meta padrão neste mês</button>}
+            {proprio && <button type="button" onClick={() => { setMetas((s) => { const { [mes]: _x, ...resto } = s.meses; return { ...s, meses: resto }; }); avisar("info", "Meta do mês removida", `${mesLongo(mes)} volta a usar a meta padrão.`); }} className="text-xs text-muted-foreground underline sm:col-span-2">Usar a meta padrão neste mês</button>}
           </form>
         </Card>
       </div>
@@ -220,7 +222,11 @@ function PontoEquilibrio({ vendas, despesas, mes, cfg, setCfg, tipos }: { vendas
   const r = pontoEquilibrio(vendas, despesas, mes, cfg);
   const atual = dreDoMes(vendas, despesas, mes);
   const usados = [...new Set([...tipos, ...despesas.map((d) => d.tipo)])].filter((t) => !/compra de mercadoria/i.test(t)).sort((a, b) => a.localeCompare(b, "pt-BR"));
-  const alternar = (t: string) => setCfg((c) => ({ ...c, tiposFixos: c.tiposFixos.includes(t) ? c.tiposFixos.filter((x) => x !== t) : [...c.tiposFixos, t] }));
+  const alternar = (t: string) => {
+    const fixo = !cfg.tiposFixos.includes(t);
+    setCfg((c) => ({ ...c, tiposFixos: fixo ? [...c.tiposFixos, t] : c.tiposFixos.filter((x) => x !== t) }));
+    avisar("sucesso", "Configuração salva", `"${t}" agora conta como despesa ${fixo ? "fixa" : "variável"}.`);
+  };
   const prog = r.pe ? Math.min(1, atual.receita / r.pe) : 0;
   return (
     <div className="space-y-6">
@@ -238,7 +244,7 @@ function PontoEquilibrio({ vendas, despesas, mes, cfg, setCfg, tipos }: { vendas
       <Card title="Configuração">
         <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted-foreground">Calcular com a média dos últimos</span>
-          <select value={cfg.meses} onChange={(e) => setCfg((c) => ({ ...c, meses: Number(e.target.value) }))} className="rounded-lg border border-input bg-background px-2 py-1">{[1, 2, 3, 6, 12].map((n) => <option key={n} value={n}>{n} {n === 1 ? "mês" : "meses"}</option>)}</select>
+          <select value={cfg.meses} onChange={(e) => { const m = Number(e.target.value); setCfg((c) => ({ ...c, meses: m })); avisar("sucesso", "Configuração salva", `Média dos últimos ${m} ${m === 1 ? "mês" : "meses"}.`); }} className="rounded-lg border border-input bg-background px-2 py-1">{[1, 2, 3, 6, 12].map((n) => <option key={n} value={n}>{n} {n === 1 ? "mês" : "meses"}</option>)}</select>
           <span className="text-muted-foreground">completos (antes de {mesCurto(mes)})</span>
         </div>
         <p className="mb-2 text-sm font-medium">Quais despesas são fixas? <span className="font-normal text-muted-foreground">(as demais contam como variáveis, junto com o custo dos produtos)</span></p>

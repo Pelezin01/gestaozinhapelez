@@ -5,6 +5,7 @@ import { aplicarBackup, coletarBackup, guardarCopia, listarCopias, resumoBackup,
 import { enviarAgora } from "@/lib/cloud-sync";
 import { baixarArquivo, paraCSV, paraXLSX, type Planilha } from "@/lib/exportar";
 import { diasRestantes, NOME_AREA, type Area, type ItemLixeira, type RegistroHistorico } from "@/lib/auditoria";
+import { avisar } from "@/lib/avisar";
 import { Card } from "@/components/painel/ui";
 import { inp2 } from "@/components/painel/tipos";
 
@@ -45,6 +46,7 @@ function BackupSecao({ usuario, extras }: { usuario: string; extras: () => Recor
   function baixar() {
     const b = coletarBackup(localStorage, usuario, new Date().toISOString(), extras());
     baixarArquivo(new Blob([JSON.stringify(b)], { type: "application/json" }), `backup-gastos-lucros-${b.criadoEm.slice(0, 10)}.json`);
+    avisar("sucesso", "Backup baixado", "Guarde o arquivo num lugar seguro, como o Google Drive.");
   }
   async function abrir(file: File) {
     setErro("");
@@ -117,7 +119,7 @@ function ExportarSecao({ planilhas }: { planilhas: () => Planilha[] }) {
   const data = new Date().toISOString().slice(0, 10);
   async function excel() {
     setGerando(true); setErro("");
-    try { baixarArquivo(await paraXLSX(planilhas()), `gastos-e-lucros-${data}.xlsx`); }
+    try { baixarArquivo(await paraXLSX(planilhas()), `gastos-e-lucros-${data}.xlsx`); avisar("sucesso", "Excel gerado", "O arquivo foi baixado."); }
     catch { setErro("Não foi possível gerar o Excel. Tente de novo."); }
     setGerando(false);
   }
@@ -133,7 +135,7 @@ function ExportarSecao({ planilhas }: { planilhas: () => Planilha[] }) {
         <p className="mb-4 text-sm text-muted-foreground">CSV abre no Excel, Google Planilhas e no sistema do contador.</p>
         <div className="flex flex-wrap gap-2">
           <select aria-label="Planilha" value={aba} onChange={(e) => setAba(Number(e.target.value))} className={`${inp2} sm:w-64`}>{lista.map((x, i) => <option key={x.nome} value={i}>{x.nome} ({x.linhas.length})</option>)}</select>
-          <button disabled={!p} onClick={() => { if (p) baixarArquivo(new Blob([paraCSV(p)], { type: "text/csv;charset=utf-8" }), `${p.nome.toLowerCase().replace(/\s+/g, "-")}-${data}.csv`); }} className="inline-flex items-center gap-2 rounded-lg border border-input px-4 py-2 text-sm font-semibold hover:bg-muted"><Download size={16} />Baixar CSV</button>
+          <button disabled={!p} onClick={() => { if (p) { baixarArquivo(new Blob([paraCSV(p)], { type: "text/csv;charset=utf-8" }), `${p.nome.toLowerCase().replace(/\s+/g, "-")}-${data}.csv`); avisar("sucesso", "CSV gerado", p.nome); } }} className="inline-flex items-center gap-2 rounded-lg border border-input px-4 py-2 text-sm font-semibold hover:bg-muted"><Download size={16} />Baixar CSV</button>
         </div>
       </Card>
     </div>
@@ -151,7 +153,7 @@ function LixeiraSecao({ itens, onRestaurar, onExcluirDeVez, onEsvaziar }: { iten
         <p className="text-sm text-muted-foreground">O que é excluído fica aqui por 30 dias e pode ser restaurado. Depois disso, é apagado de vez.</p>
         <div className="flex gap-2">
           <select aria-label="Filtrar lixeira" value={area} onChange={(e) => setArea(e.target.value as Area | "todas")} className="rounded-lg border border-input bg-background px-2 py-1 text-sm"><option value="todas">Tudo</option>{areas.map((a) => <option key={a} value={a}>{NOME_AREA[a]}</option>)}</select>
-          {itens.length > 0 && <button onClick={() => { if (confirm(`Apagar de vez os ${itens.length} itens da lixeira? Não dá para desfazer.`)) onEsvaziar(); }} className="rounded-lg border border-destructive/40 px-3 py-1 text-sm text-destructive hover:bg-destructive/10">Esvaziar</button>}
+          {itens.length > 0 && <button onClick={() => { if (confirm(`Apagar de vez os ${itens.length} itens da lixeira? Não dá para desfazer.`)) { onEsvaziar(); avisar("info", "Lixeira esvaziada"); } }} className="rounded-lg border border-destructive/40 px-3 py-1 text-sm text-destructive hover:bg-destructive/10">Esvaziar</button>}
         </div>
       </div>
       <ul className="divide-y divide-border">{lista.map((i) => (
@@ -160,7 +162,7 @@ function LixeiraSecao({ itens, onRestaurar, onExcluirDeVez, onEsvaziar }: { iten
           <div className="flex items-center gap-3">
             {i.valor !== undefined && <span className="font-semibold">{brl(i.valor)}</span>}
             <button onClick={() => onRestaurar(i)} className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground"><RotateCcw size={13} />Restaurar</button>
-            <button aria-label="Apagar de vez" title="Apagar de vez" onClick={() => { if (confirm("Apagar de vez? Não dá para desfazer.")) onExcluirDeVez(i.id); }} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
+            <button aria-label="Apagar de vez" title="Apagar de vez" onClick={() => { if (confirm("Apagar de vez? Não dá para desfazer.")) { onExcluirDeVez(i.id); avisar("info", "Apagado de vez", i.descricao); } }} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
           </div>
         </li>))}</ul>
       {!lista.length && <p className="py-6 text-center text-sm text-muted-foreground">A lixeira está vazia.</p>}
