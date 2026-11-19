@@ -5,7 +5,7 @@ import type { Despesa } from "@/lib/partner-withdrawals";
 import { comFormasUsadas } from "@/lib/payment-methods";
 
 export type TxVenda = { id: string; data: string; produto: string; categoria: string; qtd: number; preco: number; custo: number; conta?: string | undefined; forma?: string | undefined; obs?: string | undefined };
-export type TxTransf = { id: string; data: string; de: string; para: string; valor: number };
+export type TxTransf = { id: string; data: string; de: string; para: string; valor: number; valorDestino?: number | undefined };
 type Conta = { id: string; nome: string };
 
 type Linha = {
@@ -38,7 +38,7 @@ export function TransacoesTab(props: {
   const todas: Linha[] = [
     ...props.vendas.map((v) => v2l(v, "venda")), ...props.recebidas.map((v) => v2l(v, "fiado")), ...props.vendasMkt.map((v) => v2l(v, "marketing")),
     ...props.despesas.map((d) => d2l(d, "despesa")), ...props.despMkt.map((d) => d2l(d, "marketing")),
-    ...props.transf.map((t): Linha => ({ id: t.id, data: t.data, descricao: `${nome(t.de)} → ${nome(t.para)}`, categoria: "Transferência", conta: t.de, valor: t.valor, tipo: "transferencia", origem: "transf" })),
+    ...props.transf.map((t): Linha => ({ id: t.id, data: t.data, descricao: `${nome(t.de)} → ${nome(t.para)}${t.valorDestino ? ` (${t.valor.toLocaleString("pt-BR")} → ${t.valorDestino.toLocaleString("pt-BR")})` : ""}`, categoria: "Transferência", conta: t.de, valor: t.valor, tipo: "transferencia", origem: "transf" })),
   ].sort((a, b) => b.data.localeCompare(a.data));
 
   // Methods already used by entries stay listed even if removed from the managed list.
@@ -149,12 +149,15 @@ export function TransacoesTab(props: {
       <Dialog open={!!editD} onOpenChange={(o) => { if (!o) setEditD(null); }}>
         <DialogContent><DialogHeader><DialogTitle>Editar despesa</DialogTitle></DialogHeader>
           {editD && <form key={editD.id} className="grid gap-3" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget);
-            props.onEditDespesa({ ...editD, data: String(f.get("data")), descricao: String(f.get("descricao")), tipo: String(f.get("tipo")), valor: Number(f.get("valor")), conta: String(f.get("conta")), forma: String(f.get("forma")) }); setEditD(null); }}>
+            const valor = Number(f.get("valor")), conta = String(f.get("conta"));
+            // The amount paid in a foreign currency only holds while amount and account stay the same.
+            const valorMoeda = valor === editD.valor && conta === (editD.conta || props.contaPadrao) ? editD.valorMoeda : undefined;
+            props.onEditDespesa({ ...editD, data: String(f.get("data")), descricao: String(f.get("descricao")), tipo: String(f.get("tipo")), valor, conta, forma: String(f.get("forma")), valorMoeda }); setEditD(null); }}>
             <label className="text-sm">Descrição<input name="descricao" required defaultValue={editD.descricao} className={inp} /></label>
             <div className="grid grid-cols-2 gap-3">
               <label className="text-sm">Data<input name="data" type="date" required defaultValue={editD.data} className={inp} /></label>
               <label className="text-sm">Tipo<select name="tipo" defaultValue={editD.tipo} className={inp}>{[...new Set([...props.tipos, editD.tipo])].map((c) => <option key={c}>{c}</option>)}</select></label>
-              <label className="text-sm">Valor<input name="valor" type="number" step="any" min="0" required defaultValue={editD.valor} className={inp} /></label>
+              <label className="text-sm">Valor (R$)<input name="valor" type="number" step="any" min="0" required defaultValue={editD.valor} className={inp} /></label>
               <label className="text-sm">Conta<select name="conta" defaultValue={editD.conta || props.contaPadrao} className={inp}>{contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
               <label className="text-sm col-span-2">Forma de pagamento<select name="forma" defaultValue={editD.forma ?? formasLista[0]} className={inp}>{comFormasUsadas(formasLista, [editD.forma]).map((f) => <option key={f}>{f}</option>)}</select></label>
             </div>

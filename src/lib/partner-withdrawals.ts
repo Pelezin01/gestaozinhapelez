@@ -16,6 +16,10 @@ export type Despesa = {
   valor: number;
   conta?: string | undefined;
   forma?: string | undefined;
+  /** Amount in the account's own currency when paid from a foreign account (valor stays in reais for the P&L). */
+  valorMoeda?: number | undefined;
+  /** Expense that moves no account (an exchange fee: the transfer already moved the money). */
+  semMovimento?: boolean | undefined;
 };
 
 const ROTULO: Record<TipoRetirada, string> = { prolabore: PRO_LABORE, distribuicao: DISTRIBUICAO };

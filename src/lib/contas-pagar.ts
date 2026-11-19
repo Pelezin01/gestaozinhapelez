@@ -5,7 +5,8 @@
  * are remembered, so deleting a generated bill never brings it back.
  */
 import type { Despesa } from "@/lib/partner-withdrawals";
-import { diasEntreDatas, somarMeses, ultimoDiaDoMes } from "@/lib/formatar";
+import { diasEntreDatas, r2, somarMeses, ultimoDiaDoMes } from "@/lib/formatar";
+import type { Moeda } from "@/lib/account-balances";
 
 export const PAGAR_KEY = "painel-contas-pagar-v1";
 export const RECORRENTES_KEY = "painel-recorrentes-v1";
@@ -16,11 +17,23 @@ export type ContaPagar = {
   recorrenteId?: string | undefined; mes?: string | undefined;
   /** Expense that paid this bill and was deleted; restoring it marks the bill paid again. */
   despesaExcluida?: string | undefined;
-};
+} & EmMoeda;
 export type Recorrente = {
   id: string; descricao: string; fornecedor?: string | undefined; valor: number; dia: number; tipo: string;
   conta?: string | undefined; forma?: string | undefined; inicio: string; fim?: string | undefined; ativo: boolean; gerados: string[];
-};
+} & EmMoeda;
+/** A bill charged in another currency (e.g. a US$ tool subscription): `valorMoeda` in that currency, `valor` its estimate in reais. */
+export type EmMoeda = { moeda?: Moeda | undefined; valorMoeda?: number | undefined };
+export type CotacaoDe = (m: Moeda) => number | undefined;
+
+export const ehEmMoeda = (x: EmMoeda): x is EmMoeda & { moeda: Moeda; valorMoeda: number } => !!x.moeda && x.moeda !== "BRL" && !!x.valorMoeda;
+
+/** Value in reais at today's rate (bills in reais, or with no known rate, keep their amount). */
+export function emReaisHoje<T extends EmMoeda & { valor: number }>(x: T, cotacao: CotacaoDe): T {
+  if (!ehEmMoeda(x)) return x;
+  const c = cotacao(x.moeda);
+  return c ? { ...x, valor: r2(x.valorMoeda * c) } : x;
+}
 export type StatusPagar = "paga" | "vencida" | "vence-hoje" | "a-vencer";
 
 /** Due date for a recurring bill in a given month; day 31 becomes the month's last day. */
@@ -46,14 +59,16 @@ export function mesesDevidos(r: Recorrente, ate: string): string[] {
   return out;
 }
 
-/** Creates the bills recurrences owe up to `mesAtual`. Returns null when nothing changed. */
-export function gerarRecorrentes(recs: Recorrente[], pagar: ContaPagar[], mesAtual: string, id: () => string) {
+/** Creates the bills recurrences owe up to `mesAtual`. Returns null when nothing changed.
+ * Bills in another currency take today's rate for their estimate in reais. */
+export function gerarRecorrentes(recs: Recorrente[], pagar: ContaPagar[], mesAtual: string, id: () => string, cotacao: CotacaoDe = () => undefined) {
   const novas: ContaPagar[] = [];
   const recs2 = recs.map((r) => {
     const faltam = mesesDevidos(r, mesAtual).filter((m) => !r.gerados.includes(m));
     if (!faltam.length) return r;
     for (const mes of faltam) {
-      novas.push({ id: id(), descricao: r.descricao, fornecedor: r.fornecedor, valor: r.valor, vencimento: vencimentoNoMes(mes, r.dia), tipo: r.tipo, conta: r.conta, forma: r.forma, recorrenteId: r.id, mes });
+      const moeda = ehEmMoeda(r) ? { moeda: r.moeda, valorMoeda: r.valorMoeda } : {};
+      novas.push(emReaisHoje({ id: id(), descricao: r.descricao, fornecedor: r.fornecedor, valor: r.valor, vencimento: vencimentoNoMes(mes, r.dia), tipo: r.tipo, conta: r.conta, forma: r.forma, recorrenteId: r.id, mes, ...moeda }, cotacao));
     }
     return { ...r, gerados: [...r.gerados, ...faltam] };
   });
@@ -68,16 +83,21 @@ export function ocorrenciasFuturas(recs: Recorrente[], de: string, ate: string) 
     .filter((o) => o.vencimento >= de && o.vencimento <= ate));
 }
 
+/** What was actually paid, when it differs from the bill: the amount in reais, and in the paying account's currency. */
+export type AjustePagamento = { valor: number; valorMoeda?: number | undefined };
+
 /** Paying a bill: the bill is marked paid and an expense is created in the chosen account. */
-export function pagarConta(c: ContaPagar, data: string, conta: string | undefined, forma: string | undefined, id: () => string): { conta: ContaPagar; despesa: Despesa } {
+export function pagarConta(c: ContaPagar, data: string, conta: string | undefined, forma: string | undefined, id: () => string, ajuste?: AjustePagamento): { conta: ContaPagar; despesa: Despesa } {
   const despesaId = id();
-  const despesa: Despesa = { id: despesaId, data, descricao: c.fornecedor ? `${c.descricao} · ${c.fornecedor}` : c.descricao, tipo: c.tipo, valor: c.valor, conta: conta || c.conta, forma: forma || c.forma };
-  return { conta: { ...c, pagoEm: data, despesaId, conta: despesa.conta, forma: despesa.forma }, despesa };
+  const valor = ajuste?.valor ?? c.valor;
+  const despesa: Despesa = { id: despesaId, data, descricao: c.fornecedor ? `${c.descricao} · ${c.fornecedor}` : c.descricao, tipo: c.tipo, valor, conta: conta || c.conta, forma: forma || c.forma,
+    ...(ajuste?.valorMoeda ? { valorMoeda: ajuste.valorMoeda } : {}) };
+  return { conta: { ...c, valor, pagoEm: data, despesaId, conta: despesa.conta, forma: despesa.forma }, despesa };
 }
 
 export function desfazerPagamento(c: ContaPagar): ContaPagar {
   const { pagoEm: _p, despesaId: _d, despesaExcluida: _e, ...resto } = c;
-  return resto;
+  return resto as ContaPagar;
 }
 
 /** The expense that paid a bill was deleted: the bill reopens but remembers it. */

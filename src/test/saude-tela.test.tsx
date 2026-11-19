@@ -20,7 +20,7 @@ const movimentos = [
   { id: "d1", conta: "b", data: `${mes}-01`, nome: "Aluguel", valor: -300 },
   { id: "d2", conta: "b", data: `${mes}-01`, nome: "Compra de estoque", valor: -900 },
 ];
-const resumo: ResumoConta[] = [{ conta: { id: "b", nome: "Banco", tipo: "Banco", inicial: 2000 }, movimentos, entrou: 1000, saiu: 1200, saldo: 1800, pendente: 0, nPendentes: 0 }];
+const resumo: ResumoConta[] = [{ conta: { id: "b", nome: "Banco", tipo: "Banco", inicial: 2000 }, movimentos, entrou: 1000, saiu: 1200, saldo: 1800, saldoBRL: 1800, pendente: 0, nPendentes: 0 }];
 
 function Tela({ onIr = () => {} }: { onIr?: (a: string) => void }) {
   const [limites, setLimites] = useState<Limites>({ ...LIMITES_PADRAO });

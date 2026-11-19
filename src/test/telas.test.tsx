@@ -61,7 +61,7 @@ describe("Contas a pagar", () => {
     expect(screen.getByTestId("n").textContent).toBe("2/1");
     fireEvent.click(screen.getAllByRole("button", { name: "Pagar" })[0]!);
     fireEvent.click(screen.getByRole("button", { name: "Confirmar pagamento" }));
-    expect(onPagar).toHaveBeenCalledWith(expect.objectContaining({ descricao: "Conta de luz" }), hoje, "banco", "Pix");
+    expect(onPagar).toHaveBeenCalledWith(expect.objectContaining({ descricao: "Conta de luz" }), hoje, "banco", "Pix", undefined);
   });
 });
 
@@ -76,7 +76,7 @@ describe("Fluxo de caixa", () => {
 describe("Conciliação", () => {
   it("lê um extrato OFX e mostra o que falta lançar", async () => {
     const onLancar = vi.fn();
-    const resumo: ResumoConta[] = [{ conta: contas[0]!, movimentos: [{ id: "v1", conta: "banco", data: "2026-11-03", nome: "Venda", valor: 150 }], entrou: 150, saiu: 0, saldo: 150, pendente: 0, nPendentes: 0 }];
+    const resumo: ResumoConta[] = [{ conta: contas[0]!, movimentos: [{ id: "v1", conta: "banco", data: "2026-11-03", nome: "Venda", valor: 150 }], entrou: 150, saiu: 0, saldo: 150, saldoBRL: 150, pendente: 0, nPendentes: 0 }];
     function Tela() { const [c, setC] = useState<Conciliados>({}); return <Provedores><ConciliacaoTab resumo={resumo} conciliados={c} setConciliados={setC} onLancar={onLancar} /></Provedores>; }
     const { container } = render(<Tela />);
     const ofx = "<OFX><STMTTRN><DTPOSTED>20261103<TRNAMT>150.00<FITID>1<MEMO>PIX</STMTTRN><STMTTRN><DTPOSTED>20261104<TRNAMT>-12.00<FITID>2<MEMO>TARIFA</STMTTRN></OFX>";

@@ -1,30 +1,47 @@
-import { useState } from "react";
-import { Trash2, TrendingDown, Wallet } from "lucide-react";
+import { useContext, useState } from "react";
+import { Pencil, Trash2, TrendingDown, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { criarRetirada, ehRetirada, socioDe, tipoDaRetirada, trocarTipoRetirada, type Despesa, type TipoRetirada } from "@/lib/partner-withdrawals";
-import { contaDaLista, saldoTotal, type ResumoConta } from "@/lib/account-balances";
+import { contaDaLista, ehEstrangeira, MOEDAS, moedaDe, saldoTotal, simboloDe, type Moeda, type ResumoConta } from "@/lib/account-balances";
 import { BotoesRelatoriosContas } from "@/components/contas-relatorios";
 import { BotaoOcultar, useOculto } from "@/lib/hide-values";
-import { brl, hojeLocal, uid } from "@/lib/formatar";
+import { brl, cotacaoFmt, dinheiro, hojeLocal, uid } from "@/lib/formatar";
 import { ContaSelect } from "@/components/painel/contexto";
+import { MercadoCtx } from "@/components/painel/contextos";
+import type { Mercado } from "@/lib/cotacoes";
 import { Card } from "@/components/painel/ui";
+import { CamposTransferencia, lerTransferencia } from "@/components/painel/transferencia";
 import { inp2, TIPOS_CONTA, type Conta, type Transf } from "@/components/painel/tipos";
 
 export function ContasTab({ contas, setContas, transf, setTransf, despesas, resumo, onRetirada, onExcluirRetirada, onEditarRetirada }: { contas: Conta[]; setContas: React.Dispatch<React.SetStateAction<Conta[]>>; transf: Transf[]; setTransf: React.Dispatch<React.SetStateAction<Transf[]>>; despesas: Despesa[]; resumo: ResumoConta[]; onRetirada: (d: Despesa) => void; onExcluirRetirada: (id: string) => void; onEditarRetirada: (d: Despesa) => void }) {
   const hoje = hojeLocal();
+  const mercado = useContext(MercadoCtx);
   const [aberta, setAberta] = useState<string | null>(null);
   const [erroRetirada, setErroRetirada] = useState("");
+  const [editando, setEditando] = useState<string | null>(null);
+  const [novaMoeda, setNovaMoeda] = useState<Moeda>("BRL");
+  const [chaveTransf, setChaveTransf] = useState(0);
+  const [erroTransf, setErroTransf] = useState("");
   const retiradas = despesas.filter(ehRetirada).sort((a, b) => b.data.localeCompare(a.data));
   const total = (t: TipoRetirada) => retiradas.filter((d) => tipoDaRetirada(d) === t).reduce((s, d) => s + d.valor, 0);
   const de = (c?: string) => contaDaLista(contas, c); // untagged/old entries fall into the first account
   function addConta(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); const f = new FormData(e.currentTarget);
-    setContas((s) => [...s, { id: uid(), nome: String(f.get("nome")), tipo: String(f.get("tipo")), inicial: Number(f.get("inicial") || 0) }]); e.currentTarget.reset();
+    const moeda = novaMoeda;
+    setContas((s) => [...s, { id: uid(), nome: String(f.get("nome")), tipo: String(f.get("tipo")), inicial: Number(f.get("inicial") || 0), ...(moeda !== "BRL" ? { moeda, cotacao: Number(f.get("cotacao")) } : {}) }]);
+    e.currentTarget.reset(); setNovaMoeda("BRL");
+  }
+  function salvarConta(e: React.FormEvent<HTMLFormElement>, c: Conta) {
+    e.preventDefault(); const f = new FormData(e.currentTarget);
+    const moeda = String(f.get("moeda")) as Moeda;
+    const editada: Conta = { id: c.id, nome: String(f.get("nome")), tipo: String(f.get("tipo")), inicial: Number(f.get("inicial") || 0), ...(moeda !== "BRL" ? { moeda, cotacao: Number(f.get("cotacao")) } : {}) };
+    setContas((s) => s.map((x) => (x.id === c.id ? editada : x))); setEditando(null);
   }
   function transferir(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault(); const f = new FormData(e.currentTarget); const t = { id: uid(), data: String(f.get("data")), de: String(f.get("de")), para: String(f.get("para")), valor: Number(f.get("valor")) };
-    if (t.de === t.para || !(t.valor > 0)) return alert("Escolha contas diferentes e um valor maior que zero.");
-    setTransf((s) => [...s, t]); (e.currentTarget.elements.namedItem("valor") as HTMLInputElement).value = "";
+    e.preventDefault(); const f = new FormData(e.currentTarget);
+    const t = lerTransferencia(f, resumo.map((r) => r.conta), String(f.get("data")));
+    if (typeof t === "string") return setErroTransf(t);
+    setTransf((s) => [...s, t]); setErroTransf(""); setChaveTransf((k) => k + 1);
   }
   function retirar(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -50,42 +67,53 @@ export function ContasTab({ contas, setContas, transf, setTransf, despesas, resu
         <h2 className="font-display text-2xl font-bold">Contas financeiras</h2>
         <p className="text-sm text-muted-foreground">Saldo consolidado: <span className="font-semibold text-foreground">{brl(saldoTotal(resumo))}</span></p>
       </div>
+      <CotacoesDoDia mercado={mercado} />
       <BotoesRelatoriosContas resumo={resumo} hoje={hoje} />
       <section className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {resumo.map(({ conta: c, movimentos: m, entrou, saiu, saldo, pendente: pend, nPendentes: nPend }) => (
+        {resumo.map(({ conta: c, movimentos: m, entrou, saiu, saldo, saldoBRL, pendente: pend, nPendentes: nPend }) => {
+          const moeda = moedaDe(c);
+          const original = contas.find((x) => x.id === c.id) ?? c;
+          return (
           <div key={c.id} className="rounded-xl border border-border bg-card p-5">
             <div className="flex items-start justify-between">
-              <div className="flex items-center gap-3"><span className="rounded-lg bg-primary/10 p-2 text-primary"><Wallet size={18} /></span><div><p className="font-semibold">{c.nome}</p><p className="text-xs text-muted-foreground">{c.tipo}</p></div></div>
-              <button aria-label="Remover conta" onClick={() => remover(c)} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
+              <div className="flex items-center gap-3"><span className="rounded-lg bg-primary/10 p-2 text-primary"><Wallet size={18} /></span><div><p className="font-semibold">{c.nome}{ehEstrangeira(c) && <span className="ml-2 rounded-full bg-chart-3/15 px-2 py-0.5 text-xs font-medium text-chart-3">{moeda}</span>}</p><p className="text-xs text-muted-foreground">{c.tipo}</p></div></div>
+              <div className="flex gap-2">
+                <button aria-label={`Editar conta ${c.nome}`} onClick={() => setEditando(editando === c.id ? null : c.id)} className="text-muted-foreground hover:text-primary"><Pencil size={14} /></button>
+                <button aria-label="Remover conta" onClick={() => remover(original)} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
+              </div>
             </div>
-            <SaldoConta id={c.id} nome={c.nome} saldo={saldo} entrou={entrou} saiu={saiu} inicial={c.inicial} />
+            {editando === c.id && <EditarConta conta={original} temMovimentos={m.length > 0} onSalvar={(e) => salvarConta(e, original)} onCancelar={() => setEditando(null)} />}
+            <SaldoConta id={c.id} nome={c.nome} moeda={moeda} saldo={saldo} saldoBRL={saldoBRL} cotacao={c.cotacao} comercial={mercado?.moedas[moeda]?.valor} entrou={entrou} saiu={saiu} inicial={c.inicial} />
             {pend > 0 && <div className="mt-3 flex justify-between rounded-lg border border-accent/50 bg-accent/10 px-3 py-2 text-xs text-accent"><span>PENDENTE ({nPend})</span><span className="font-semibold">+{brl(pend)}</span></div>}
             <button onClick={() => setAberta(aberta === c.id ? null : c.id)} className="mt-3 text-xs font-semibold text-primary underline">{aberta === c.id ? "Ocultar extrato" : `Ver extrato (${m.length})`}</button>
             {aberta === c.id && <ul className="mt-2 max-h-60 space-y-1 overflow-y-auto text-sm">
-              {m.map((x) => <li key={x.id} className="flex justify-between gap-2 rounded px-1 py-0.5 hover:bg-muted"><span className="truncate">{x.data.split("-").reverse().join("/")} · {x.nome}</span><span className={x.valor >= 0 ? "text-primary" : "text-destructive"}>{brl(x.valor)}</span></li>)}
+              {m.map((x) => <li key={x.id} className="flex justify-between gap-2 rounded px-1 py-0.5 hover:bg-muted"><span className="truncate">{x.data.split("-").reverse().join("/")} · {x.nome}</span><span className={`whitespace-nowrap ${x.valor >= 0 ? "text-primary" : "text-destructive"}`}>{dinheiro(x.valor, moeda)}</span></li>)}
               {!m.length && <li className="text-muted-foreground">Sem movimentações.</li>}
             </ul>}
           </div>
-        ))}
+          );
+        })}
       </section>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Nova conta">
-          <form onSubmit={addConta} className="grid gap-2 md:grid-cols-3 md:items-end">
+          <form onSubmit={addConta} className="grid gap-2 md:grid-cols-2 md:items-end">
             <label className="text-sm">Nome<input name="nome" required placeholder="Ex.: Nubank" className={inp2} /></label>
             <label className="text-sm">Tipo<select name="tipo" className={inp2}>{TIPOS_CONTA.map((t) => <option key={t}>{t}</option>)}</select></label>
-            <label className="text-sm">Saldo inicial (R$)<input name="inicial" type="number" step="any" defaultValue={0} className={inp2} /></label>
-            <button className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground md:col-span-3">Adicionar conta</button>
+            <label className="text-sm">Moeda<select name="moeda" value={novaMoeda} onChange={(e) => setNovaMoeda(e.target.value as Moeda)} className={inp2}>{MOEDAS.map((x) => <option key={x.id} value={x.id}>{x.nome} ({x.simbolo})</option>)}</select></label>
+            <label className="text-sm">Saldo inicial ({simboloDe(novaMoeda)})<input name="inicial" type="number" step="any" defaultValue={0} className={inp2} /></label>
+            {novaMoeda !== "BRL" && <label className="text-sm md:col-span-2">Cotação de hoje (R$ por {simboloDe(novaMoeda)} 1)<input key={novaMoeda} name="cotacao" type="number" min="0.0001" step="any" required placeholder="5,99" defaultValue={mercado?.moedas[novaMoeda]?.valor ? +mercado.moedas[novaMoeda]!.valor.toFixed(4) : undefined} className={inp2} /></label>}
+            <button className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground md:col-span-2">Adicionar conta</button>
           </form>
+          {novaMoeda !== "BRL" && <p className="mt-2 text-xs text-muted-foreground">O saldo fica em {simboloDe(novaMoeda)}. No saldo consolidado ele entra convertido pela cotação da última transferência com uma conta em reais (ou por esta, até a primeira transferência).</p>}
         </Card>
         <Card title="Transferir entre contas">
-          <form onSubmit={transferir} className="grid gap-2 md:grid-cols-2 md:items-end">
-            <label className="text-sm">De<ContaSelect name="de" /></label>
-            <label className="text-sm">Para<ContaSelect name="para" defaultValue={contas[1]?.id} /></label>
-            <label className="text-sm">Valor (R$)<input name="valor" type="number" min="0" step="any" required className={inp2} /></label>
-            <label className="text-sm">Data<input name="data" type="date" defaultValue={hoje} required className={inp2} /></label>
-            <button className="rounded-lg bg-secondary py-2 font-semibold hover:bg-muted md:col-span-2">Transferir</button>
+          <form onSubmit={transferir} className="space-y-3">
+            <CamposTransferencia key={chaveTransf} inp={inp2} />
+            <label className="block text-sm">Data<input name="data" type="date" defaultValue={hoje} required className={inp2} /></label>
+            {erroTransf && <p role="alert" className="text-sm text-destructive">{erroTransf}</p>}
+            <button className="w-full rounded-lg bg-secondary py-2 font-semibold hover:bg-muted">Transferir</button>
           </form>
-          <p className="mt-2 text-xs text-muted-foreground">Transferências mudam só o saldo das contas — não contam como receita nem despesa.</p>
+          <p className="mt-2 text-xs text-muted-foreground">Transferências mudam só o saldo das contas — não contam como receita nem despesa. Entre moedas diferentes, cada conta recebe o valor na sua moeda.</p>
         </Card>
       </div>
       <section aria-labelledby="retiradas-titulo" className="space-y-4 border-t border-border pt-6">
@@ -128,13 +156,49 @@ export function ContasTab({ contas, setContas, transf, setTransf, despesas, resu
   );
 }
 
-function SaldoConta({ id, nome, saldo, entrou, saiu, inicial }: { id: string; nome: string; saldo: number; entrou: number; saiu: number; inicial: number }) {
+function EditarConta({ conta, temMovimentos, onSalvar, onCancelar }: { conta: Conta; temMovimentos: boolean; onSalvar: (e: React.FormEvent<HTMLFormElement>) => void; onCancelar: () => void }) {
+  const [moeda, setMoeda] = useState<Moeda>(moedaDe(conta));
+  const mudouMoeda = moeda !== moedaDe(conta);
+  return (
+    <form onSubmit={onSalvar} className="mt-4 grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted/30 p-3">
+      <label className="col-span-2 text-xs">Nome<input name="nome" required defaultValue={conta.nome} className={inp2} /></label>
+      <label className="text-xs">Tipo<select name="tipo" defaultValue={conta.tipo} className={inp2}>{[...new Set([...TIPOS_CONTA, conta.tipo])].map((t) => <option key={t}>{t}</option>)}</select></label>
+      <label className="text-xs">Moeda<select name="moeda" value={moeda} onChange={(e) => setMoeda(e.target.value as Moeda)} className={inp2}>{MOEDAS.map((x) => <option key={x.id} value={x.id}>{x.nome} ({x.simbolo})</option>)}</select></label>
+      <label className={`text-xs ${moeda === "BRL" ? "col-span-2" : ""}`}>Saldo inicial ({simboloDe(moeda)})<input key={moeda} name="inicial" type="number" step="any" defaultValue={mudouMoeda ? 0 : conta.inicial} className={inp2} /></label>
+      {moeda !== "BRL" && <label className="text-xs">Cotação (R$ por {simboloDe(moeda)} 1)<input name="cotacao" type="number" min="0.0001" step="any" required defaultValue={conta.cotacao} placeholder="5,99" className={inp2} /></label>}
+      {mudouMoeda && temMovimentos && <p className="col-span-2 text-xs text-accent">Confira o saldo inicial na nova moeda. Transferências antigas desta conta continuam com o valor que foi digitado; vendas, despesas e marketing lançados em reais passam a ser convertidos pela cotação.</p>}
+      {moeda !== "BRL" && <p className="col-span-2 text-xs text-muted-foreground">Depois da primeira transferência com uma conta em reais, vale a cotação da transferência mais recente.</p>}
+      <div className="col-span-2 flex gap-2">
+        <Button type="submit" size="sm">Salvar</Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onCancelar}>Cancelar</Button>
+      </div>
+    </form>
+  );
+}
+
+/** Today's commercial dollar and euro, for reference (balances keep the rate the money was bought at). */
+function CotacoesDoDia({ mercado }: { mercado: Mercado | null }) {
+  const itens = MOEDAS.filter((m) => m.id !== "BRL" && mercado?.moedas[m.id]);
+  if (!mercado || !itens.length) return null;
+  const quando = new Date(mercado.buscadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return (
+    <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      {itens.map((m) => <span key={m.id}>{m.nome} comercial: <b className="text-foreground">R$ {cotacaoFmt(mercado.moedas[m.id]!.valor)}</b></span>)}
+      <span>atualizado às {quando}</span>
+    </p>
+  );
+}
+
+function SaldoConta({ id, nome, moeda, saldo, saldoBRL, cotacao, comercial, entrou, saiu, inicial }: { id: string; nome: string; moeda: Moeda; saldo: number; saldoBRL: number; cotacao?: number | undefined; comercial?: number | undefined; entrou: number; saiu: number; inicial: number }) {
   const [oculto, alternar] = useOculto("conta:" + id);
+  const fmt = (n: number) => dinheiro(n, moeda);
   return (<>
     <div className="mt-4 flex items-center gap-2">
-      <p className={`font-display text-3xl font-bold ${saldo >= 0 ? "text-primary" : "text-destructive"}`}>{oculto ? "••••••" : brl(saldo)}</p>
+      <p className={`font-display text-3xl font-bold ${saldo >= 0 ? "text-primary" : "text-destructive"}`}>{oculto ? "••••••" : fmt(saldo)}</p>
       <BotaoOcultar oculto={oculto} onClick={alternar} nome={`saldo de ${nome}`} />
     </div>
-    <p className="mt-1 text-xs text-muted-foreground">{oculto ? "Valores ocultos" : <><span className="text-primary">Entrou {brl(entrou)}</span> · <span className="text-destructive">Saiu {brl(Math.abs(saiu))}</span>{inicial ? ` · Inicial ${brl(inicial)}` : ""}</>}</p>
+    {moeda !== "BRL" && !oculto && <p className="mt-1 text-xs text-muted-foreground">≈ {brl(saldoBRL)}{cotacao ? ` pela cotação de compra (R$ ${cotacaoFmt(cotacao)})` : ""}</p>}
+    {moeda !== "BRL" && !oculto && comercial ? <p className="text-xs text-muted-foreground">No comercial de hoje (R$ {cotacaoFmt(comercial)}): ≈ {brl(saldo * comercial)} <span className={saldo * comercial - saldoBRL >= 0 ? "text-primary" : "text-destructive"}>({saldo * comercial - saldoBRL >= 0 ? "+" : "−"}{brl(Math.abs(saldo * comercial - saldoBRL))})</span></p> : null}
+    <p className="mt-1 text-xs text-muted-foreground">{oculto ? "Valores ocultos" : <><span className="text-primary">Entrou {fmt(entrou)}</span> · <span className="text-destructive">Saiu {fmt(Math.abs(saiu))}</span>{inicial ? ` · Inicial ${fmt(inicial)}` : ""}</>}</p>
   </>);
 }

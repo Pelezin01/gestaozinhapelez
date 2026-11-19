@@ -2,7 +2,9 @@ import { useContext, useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { criarCambio, criarCambioDireto } from "@/lib/exchange";
 import type { Despesa } from "@/lib/partner-withdrawals";
-import { brl, hojeLocal, uid } from "@/lib/formatar";
+import { brl, cotacaoFmt, hojeLocal, r2, uid } from "@/lib/formatar";
+import { cotacaoOuUm, ehEstrangeira, moedaDe, simboloDe } from "@/lib/account-balances";
+import { CamposTransferencia, lerTransferencia } from "@/components/painel/transferencia";
 import { CatsCtx, ContasCtx } from "@/components/painel/contextos";
 import { ContaSelect, FormaSelect } from "@/components/painel/contexto";
 import type { Estoque, Transf, Venda } from "@/components/painel/tipos";
@@ -23,6 +25,11 @@ export function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf
   const [erro, setErro] = useState("");
   const [valorTxt, setValorTxt] = useState("");
   const [valorManual, setValorManual] = useState(false);
+  const [contaId, setContaId] = useState(contas[0]?.id ?? "");
+  const contaSel = contas.find((c) => c.id === contaId);
+  // An expense paid from a foreign account is typed in that currency and enters the P&L in reais.
+  const despEstrangeira = tipo === "despesa" && ehEstrangeira(contaSel);
+  const [valorDesp, setValorDesp] = useState("");
   const sel = estoque.find((x) => x.id === prodId);
   // Total follows product price × quantity until the user types their own amount.
   useEffect(() => { if (sel && !valorManual) setValorTxt(String(+(sel.preco * (Number(qtd) || 0)).toFixed(2))); }, [sel, qtd, valorManual]);
@@ -38,12 +45,14 @@ export function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf
       const op = criarCambio({ data: g("data"), dolares, compra, venda, contaEntrada: g("entrada_conta"), contaRepasse: g("repasse_conta"), forma: g("forma") || undefined }, uid);
       onVenda(op.venda); onDespesa(op.despesa);
     } else if (tipo === "transferencia") {
-      if (g("de") === g("para")) { setErro("Escolha contas diferentes."); return; }
-      onTransf({ id: uid(), data: g("data"), de: g("de"), para: g("para"), valor });
+      const t = lerTransferencia(f, contas, g("data"));
+      if (typeof t === "string") { setErro(t); return; }
+      onTransf(t);
     } else if (tipo === "despesa") {
       if (!(valor > 0)) { setErro("Informe um valor maior que zero."); return; }
-      if (aPagar && onContaPagar) onContaPagar({ id: uid(), descricao: g("descricao"), fornecedor: g("fornecedor") || undefined, valor, vencimento: g("data"), tipo: g("categoria"), conta: g("conta"), forma: g("forma") || undefined });
-      else onDespesa({ id: uid(), data: g("data"), descricao: g("descricao"), tipo: g("categoria"), valor, conta: g("conta"), forma: g("forma") || undefined });
+      const emReais = despEstrangeira ? r2(valor * cotacaoOuUm(contaSel)) : valor;
+      if (aPagar && onContaPagar) onContaPagar({ id: uid(), descricao: g("descricao"), fornecedor: g("fornecedor") || undefined, valor: emReais, vencimento: g("data"), tipo: g("categoria"), conta: g("conta"), forma: g("forma") || undefined });
+      else onDespesa({ id: uid(), data: g("data"), descricao: g("descricao"), tipo: g("categoria"), valor: emReais, conta: g("conta"), forma: g("forma") || undefined, ...(despEstrangeira ? { valorMoeda: valor } : {}) });
     } else {
       const q = Number(qtd) || 1;
       const produto = sel?.produto || g("nome") || g("descricao") || "Receita";
@@ -97,19 +106,16 @@ export function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf
           {sel ? <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">Custo calculado pela aba Produtos: <b className="text-foreground">{brl(sel.custo * (Number(qtd) || 0))}</b> ({brl(sel.custo)} por un.) · Em estoque: {sel.qtd} un.</p>
             : <label className="block text-sm">Custo por unidade (R$)<input name="custo" type="number" min="0" step="any" defaultValue={0} className={inp} /></label>}
         </>}
-        {tipo === "despesa" && <label className="block text-sm">Valor (R$)<input name="valor" type="number" min="0" step="any" required placeholder="0,00" className={inp} /></label>}
+        {tipo === "despesa" && <label className="block text-sm">Valor ({simboloDe(moedaDe(despEstrangeira ? contaSel : undefined))})<input name="valor" type="number" min="0" step="any" required placeholder="0,00" value={valorDesp} onChange={(e) => setValorDesp(e.target.value)} className={inp} /></label>}
+        {despEstrangeira && <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">Sai {simboloDe(moedaDe(contaSel))} {(Number(valorDesp) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })} de {contaSel?.nome} e entra no resultado como <b className="text-foreground">{brl((Number(valorDesp) || 0) * cotacaoOuUm(contaSel))}</b> ({simboloDe(moedaDe(contaSel))} 1 = R$ {cotacaoFmt(cotacaoOuUm(contaSel))}).</p>}
         {tipo === "despesa" && onContaPagar && <div className="grid grid-cols-2 gap-3">
           <label className="block text-sm">Situação<select value={aPagar ? "pagar" : "paga"} onChange={(e) => setAPagar(e.target.value === "pagar")} className={inp}><option value="paga">Já paga</option><option value="pagar">A pagar (vai para Contas a pagar)</option></select></label>
           {aPagar && <label className="block text-sm">Fornecedor<input name="fornecedor" list="nt-fornecedores" placeholder="Opcional" className={inp} /><datalist id="nt-fornecedores">{fornecedores.map((x) => <option key={x} value={x} />)}</datalist></label>}
         </div>}
         {tipo === "receita" && status === "pago" && <label className="block text-sm">Cliente <span className="text-muted-foreground">(opcional)</span><input name="cliente" list="nt-clientes" placeholder="Quem comprou" className={inp} /><datalist id="nt-clientes">{clientes.map((x) => <option key={x} value={x} />)}</datalist></label>}
-        {tipo === "cambio" ? null : tipo === "transferencia" ? <div className="grid grid-cols-2 gap-3">
-          <label className="block text-sm">De<ContaSelect name="de" /></label>
-          <label className="block text-sm">Para<ContaSelect name="para" defaultValue={contas[1]?.id} /></label>
-          <label className="col-span-2 block text-sm">Valor (R$)<input name="valor" type="number" min="0.01" step="any" required placeholder="0,00" className={inp} /></label>
-        </div> : <div className="grid grid-cols-2 gap-3">
+        {tipo === "cambio" ? null : tipo === "transferencia" ? <CamposTransferencia inp={inp} /> : <div className="grid grid-cols-2 gap-3">
           <label className="block text-sm">Categoria<select name="categoria" key={tipo + (sel ? "f" : "")} defaultValue={tipo === "receita" && sel ? "Físico" : undefined} className={inp}>{(tipo === "receita" ? cats.receitas : cats.despesas).map((c) => <option key={c}>{c}</option>)}</select></label>
-          <label className="block text-sm">Conta<ContaSelect name="conta" /></label>
+          <label className="block text-sm">Conta<ContaSelect name="conta" value={contaId} onChange={setContaId} /></label>
         </div>}
         {tipo !== "transferencia" && <label className="block text-sm">Forma de pagamento<FormaSelect name="forma" /></label>}
         {tipo === "receita" && status === "pendente" && <div className="grid grid-cols-3 gap-2">

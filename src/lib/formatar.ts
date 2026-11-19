@@ -1,5 +1,9 @@
 /** Shared number/date formatting and id helpers used across the dashboard. */
 export const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+/** Money in any currency code: "R$ 1.000,00", "US$ 166,94", "€ 10,00". */
+export const dinheiro = (n: number, moeda = "BRL") => n.toLocaleString("pt-BR", { style: "currency", currency: moeda });
+/** Exchange rate with up to 4 decimals: 5,99 · 6,0241 */
+export const cotacaoFmt = (n: number) => n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 export const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 /** Today as YYYY-MM-DD in the user's local time zone. */
 export const hojeLocal = () => {

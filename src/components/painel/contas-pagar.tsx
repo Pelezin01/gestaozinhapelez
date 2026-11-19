@@ -1,9 +1,11 @@
 import { useContext, useState } from "react";
 import { CalendarClock, CheckCircle2, Pause, Pencil, Play, Repeat, RotateCcw, Trash2, TrendingDown, Wallet } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { brl, dataBR, hojeLocal, mesCurto, somarDias, somarMeses, uid } from "@/lib/formatar";
-import { statusPagar, vencimentoNoMes, type ContaPagar, type Recorrente, type StatusPagar } from "@/lib/contas-pagar";
-import { CatsCtx, ContasCtx, FormasCtx } from "@/components/painel/contextos";
+import { brl, cotacaoFmt, dataBR, dinheiro, hojeLocal, mesCurto, r2, somarDias, somarMeses, uid } from "@/lib/formatar";
+import { ehEmMoeda, statusPagar, vencimentoNoMes, type AjustePagamento, type ContaPagar, type EmMoeda, type Recorrente, type StatusPagar } from "@/lib/contas-pagar";
+import { MOEDAS, cotacaoOuUm, moedaDe, simboloDe, type Moeda } from "@/lib/account-balances";
+import { cotacaoDaMoeda } from "@/lib/cotacoes";
+import { CatsCtx, ContasCtx, FormasCtx, MercadoCtx } from "@/components/painel/contextos";
 import { ContaSelect, FormaSelect } from "@/components/painel/contexto";
 import { Card, Kpi } from "@/components/painel/ui";
 import { inp2 } from "@/components/painel/tipos";
@@ -20,13 +22,15 @@ export function ContasPagarTab({ itens, setItens, recorrentes, setRecorrentes, f
   itens: ContaPagar[]; setItens: React.Dispatch<React.SetStateAction<ContaPagar[]>>;
   recorrentes: Recorrente[]; setRecorrentes: React.Dispatch<React.SetStateAction<Recorrente[]>>;
   fornecedores: string[];
-  onPagar: (c: ContaPagar, data: string, conta: string, forma: string) => void;
+  onPagar: (c: ContaPagar, data: string, conta: string, forma: string, ajuste?: AjustePagamento) => void;
   onDesfazer: (c: ContaPagar) => void;
 }) {
   const hoje = hojeLocal();
   const cats = useContext(CatsCtx);
   const contas = useContext(ContasCtx);
   const formas = useContext(FormasCtx);
+  const mercado = useContext(MercadoCtx);
+  const cotacao = (m: Moeda) => cotacaoDaMoeda(m, contas, mercado);
   const [filtro, setFiltro] = useState<Filtro>("abertas");
   const [editando, setEditando] = useState<ContaPagar | null>(null);
   const [pagando, setPagando] = useState<ContaPagar | null>(null);
@@ -45,10 +49,20 @@ export function ContasPagarTab({ itens, setItens, recorrentes, setRecorrentes, f
 
   function ler(f: FormData) {
     const g = (k: string) => String(f.get(k) ?? "").trim();
-    return { descricao: g("descricao"), fornecedor: g("fornecedor") || undefined, valor: Number(f.get("valor")) || 0, tipo: g("tipo") || tipos[0] || "Outros", conta: g("conta") || undefined, forma: g("forma") || undefined };
+    const digitado = Number(f.get("valor")) || 0;
+    const moeda = (g("moeda") || "BRL") as Moeda;
+    // In another currency: keep the amount charged there and estimate it in reais at today's rate.
+    const emMoeda: EmMoeda & { valor: number } = moeda === "BRL" ? { valor: digitado, moeda: undefined, valorMoeda: undefined }
+      : { valor: r2(digitado * (cotacao(moeda) ?? 0)), moeda, valorMoeda: digitado };
+    return { descricao: g("descricao"), fornecedor: g("fornecedor") || undefined, ...emMoeda, tipo: g("tipo") || tipos[0] || "Outros", conta: g("conta") || undefined, forma: g("forma") || undefined };
   }
+  const semCotacao = (b: { moeda?: Moeda | undefined; valor: number }) => b.moeda && b.moeda !== "BRL" && !(b.valor > 0);
+  const valorDe = (c: EmMoeda & { valor: number }) => ehEmMoeda(c)
+    ? <>{dinheiro(c.valorMoeda, c.moeda)}<span className="block text-xs font-normal text-muted-foreground">≈ {brl(c.valor)}</span></>
+    : brl(c.valor);
   function adicionar(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); const form = e.currentTarget; const f = new FormData(form); const base = ler(f);
+    if (semCotacao(base)) return alert("Sem cotação para essa moeda. Cadastre uma conta nessa moeda ou aguarde a cotação do dia carregar.");
     if (!(base.valor > 0)) return;
     const vencimento = String(f.get("vencimento"));
     if (f.get("repetir") === "on") {
@@ -60,10 +74,12 @@ export function ContasPagarTab({ itens, setItens, recorrentes, setRecorrentes, f
   function salvarEdicao(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); if (!editando) return; const f = new FormData(e.currentTarget);
     const c = { ...editando, ...ler(f), vencimento: String(f.get("vencimento")) };
+    if (semCotacao(c)) return alert("Sem cotação para essa moeda.");
     setItens((s) => s.map((x) => (x.id === c.id ? c : x))); setEditando(null);
   }
   function salvarRec(e: React.FormEvent<HTMLFormElement>, atual: Recorrente | null) {
     e.preventDefault(); const f = new FormData(e.currentTarget);
+    if (semCotacao(ler(f))) return alert("Sem cotação para essa moeda.");
     const dados = { ...ler(f), dia: Math.min(31, Math.max(1, Number(f.get("dia")) || 1)), inicio: String(f.get("inicio")), fim: String(f.get("fim") || "") || undefined };
     if (atual) setRecorrentes((s) => s.map((x) => (x.id === atual.id ? { ...x, ...dados } : x)));
     else setRecorrentes((s) => [...s, { id: uid(), ...dados, ativo: true, gerados: [] }]);
@@ -73,7 +89,7 @@ export function ContasPagarTab({ itens, setItens, recorrentes, setRecorrentes, f
   const camposComuns = (c?: Partial<ContaPagar>) => <>
     <label className="text-sm">Descrição<input name="descricao" required defaultValue={c?.descricao} placeholder="Ex.: Aluguel da loja" className={inp2} /></label>
     <label className="text-sm">Fornecedor<input name="fornecedor" list="lista-fornecedores" defaultValue={c?.fornecedor} placeholder="Opcional" className={inp2} /></label>
-    <label className="text-sm">Valor (R$)<input name="valor" type="number" min="0.01" step="0.01" required defaultValue={c?.valor} className={inp2} /></label>
+    <CampoValorMoeda c={c} cotacao={cotacao} />
     <label className="text-sm">Categoria<select name="tipo" defaultValue={c?.tipo} className={inp2}>{[...new Set([...tipos, ...(c?.tipo ? [c.tipo] : [])])].map((t) => <option key={t}>{t}</option>)}</select></label>
     <label className="text-sm">Pagar pela conta<ContaSelect name="conta" defaultValue={c?.conta} /></label>
     <label className="text-sm">Forma de pagamento<FormaSelect name="forma" defaultValue={c?.forma} /></label>
@@ -117,7 +133,7 @@ export function ContasPagarTab({ itens, setItens, recorrentes, setRecorrentes, f
                 <td className="text-muted-foreground">{c.tipo}</td>
                 <td className="text-muted-foreground">{contas.find((x) => x.id === c.conta)?.nome ?? contas[0]?.nome ?? "—"}</td>
                 <td><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${cls}`}>{rot}{c.pagoEm ? ` em ${dataBR(c.pagoEm)}` : ""}</span></td>
-                <td className="whitespace-nowrap text-right font-semibold">{brl(c.valor)}</td>
+                <td className="whitespace-nowrap text-right font-semibold">{valorDe(c)}</td>
                 <td className="whitespace-nowrap pl-3 text-right">
                   {c.pagoEm
                     ? <button onClick={() => { if (confirm("Desfazer o pagamento? A despesa lançada será removida e o valor volta ao saldo da conta.")) onDesfazer(c); }} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"><RotateCcw size={13} />Desfazer</button>
@@ -145,7 +161,7 @@ export function ContasPagarTab({ itens, setItens, recorrentes, setRecorrentes, f
                 <p className="text-xs text-muted-foreground">Todo dia {r.dia} · {r.tipo} · desde {mesCurto(r.inicio)}{r.fim ? ` até ${mesCurto(r.fim)}` : ""} · próxima: {proxima(r, hoje)}{r.ativo ? "" : " · pausada"}</p>
               </div>
               <div className="flex items-center gap-3">
-                <span className="font-semibold">{brl(r.valor)}</span>
+                <span className="text-right font-semibold">{valorDe(r)}</span>
                 <button aria-label={r.ativo ? "Pausar" : "Retomar"} title={r.ativo ? "Pausar" : "Retomar"} onClick={() => setRecorrentes((s) => s.map((x) => (x.id === r.id ? { ...x, ativo: !x.ativo } : x)))} className="text-muted-foreground hover:text-foreground">{r.ativo ? <Pause size={14} /> : <Play size={14} />}</button>
                 <button aria-label="Editar recorrente" onClick={() => setEditRec(r)} className="text-muted-foreground hover:text-foreground"><Pencil size={14} /></button>
                 <button aria-label="Excluir recorrente" onClick={() => { if (confirm("Excluir esta recorrente? As contas já criadas continuam na lista.")) setRecorrentes((s) => s.filter((x) => x.id !== r.id)); }} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
@@ -158,13 +174,8 @@ export function ContasPagarTab({ itens, setItens, recorrentes, setRecorrentes, f
 
       <Dialog open={!!pagando} onOpenChange={(o) => { if (!o) setPagando(null); }}>
         <DialogContent><DialogHeader><DialogTitle>Registrar pagamento</DialogTitle></DialogHeader>
-          {pagando && <form key={pagando.id} className="grid gap-3" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); onPagar(pagando, String(f.get("data")), String(f.get("conta")), String(f.get("forma"))); setPagando(null); }}>
-            <p className="text-sm">{pagando.descricao} · <b>{brl(pagando.valor)}</b> · vence {dataBR(pagando.vencimento)}</p>
-            <label className="text-sm">Data do pagamento<input name="data" type="date" required defaultValue={hoje} className={inp2} /></label>
-            <label className="text-sm">Saiu da conta<ContaSelect name="conta" defaultValue={pagando.conta ?? contas[0]?.id} /></label>
-            <label className="text-sm">Forma de pagamento<FormaSelect name="forma" defaultValue={pagando.forma ?? formas[0]} /></label>
-            <button className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground">Confirmar pagamento</button>
-          </form>}
+          {pagando && <FormPagamento key={pagando.id} c={pagando} hoje={hoje} formaPadrao={pagando.forma ?? formas[0]} cotacao={cotacao}
+            onConfirmar={(data, conta, forma, ajuste) => { onPagar(pagando, data, conta, forma, ajuste); setPagando(null); }} />}
         </DialogContent>
       </Dialog>
 
@@ -191,6 +202,53 @@ export function ContasPagarTab({ itens, setItens, recorrentes, setRecorrentes, f
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+/** Currency + amount; in another currency it shows the estimate in reais at today's rate. */
+function CampoValorMoeda({ c, cotacao }: { c?: Partial<ContaPagar> | undefined; cotacao: (m: Moeda) => number | undefined }) {
+  const [moeda, setMoeda] = useState<Moeda>(c?.moeda ?? "BRL");
+  const [valor, setValor] = useState(String((c?.moeda && c.moeda !== "BRL" ? c.valorMoeda : c?.valor) ?? ""));
+  const cot = moeda === "BRL" ? 1 : cotacao(moeda);
+  return <>
+    <label className="text-sm">Moeda<select name="moeda" value={moeda} onChange={(e) => setMoeda(e.target.value as Moeda)} className={inp2}>{MOEDAS.map((m) => <option key={m.id} value={m.id}>{m.nome} ({m.simbolo})</option>)}</select></label>
+    <label className="text-sm">Valor ({simboloDe(moeda)})<input name="valor" type="number" min="0.01" step="0.01" required value={valor} onChange={(e) => setValor(e.target.value)} className={inp2} />
+      {moeda !== "BRL" && <span className="mt-1 block text-xs text-muted-foreground">{cot ? `≈ ${brl((Number(valor) || 0) * cot)} hoje (R$ ${cotacaoFmt(cot)})` : "Sem cotação para essa moeda ainda."}</span>}
+    </label>
+  </>;
+}
+
+/** Paying: a bill in another currency leaves a same-currency account as is; from an account in reais, the amount charged is asked. */
+function FormPagamento({ c, hoje, formaPadrao, cotacao, onConfirmar }: { c: ContaPagar; hoje: string; formaPadrao?: string | undefined; cotacao: (m: Moeda) => number | undefined; onConfirmar: (data: string, conta: string, forma: string, ajuste?: AjustePagamento) => void }) {
+  const contas = useContext(ContasCtx);
+  const [conta, setConta] = useState(c.conta && contas.some((x) => x.id === c.conta) ? c.conta : (contas[0]?.id ?? ""));
+  const pagadora = contas.find((x) => x.id === conta);
+  const emMoeda = ehEmMoeda(c);
+  const mesmaMoeda = emMoeda && moedaDe(pagadora) === c.moeda;
+  const estimado = emMoeda ? r2(c.valorMoeda * (cotacao(c.moeda) ?? c.valor / c.valorMoeda)) : c.valor;
+  // Amount typed in the paying account's currency (reais, or a third currency converted by its rate).
+  const [cobrado, setCobrado] = useState<string | null>(null);
+  const cobradoTxt = cobrado ?? String(r2(estimado / cotacaoOuUm(pagadora)));
+  return (
+    <form className="grid gap-3" onSubmit={(e) => {
+      e.preventDefault(); const f = new FormData(e.currentTarget);
+      const n = Number(cobradoTxt) || 0;
+      const ajuste: AjustePagamento | undefined = !emMoeda ? undefined
+        : mesmaMoeda ? { valor: r2(c.valorMoeda * cotacaoOuUm(pagadora)), valorMoeda: c.valorMoeda }
+        : moedaDe(pagadora) === "BRL" ? { valor: n || estimado }
+        : { valor: r2(n * cotacaoOuUm(pagadora)), valorMoeda: n };
+      onConfirmar(String(f.get("data")), conta, String(f.get("forma")), ajuste);
+    }}>
+      <p className="text-sm">{c.descricao} · <b>{emMoeda ? dinheiro(c.valorMoeda, c.moeda) : brl(c.valor)}</b> · vence {dataBR(c.vencimento)}</p>
+      <label className="text-sm">Data do pagamento<input name="data" type="date" required defaultValue={hoje} className={inp2} /></label>
+      <label className="text-sm">Saiu da conta<ContaSelect value={conta} onChange={(v) => { setConta(v); setCobrado(null); }} /></label>
+      {emMoeda && (mesmaMoeda
+        ? <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">Saem {dinheiro(c.valorMoeda, c.moeda)} de {pagadora?.nome} e entram no resultado como <b className="text-foreground">{brl(c.valorMoeda * cotacaoOuUm(pagadora))}</b>.</p>
+        : <label className="text-sm">Valor cobrado em {pagadora?.nome} ({simboloDe(moedaDe(pagadora))})<input type="number" min="0.01" step="0.01" required value={cobradoTxt} onChange={(e) => setCobrado(e.target.value)} className={inp2} />
+          <span className="mt-1 block text-xs text-muted-foreground">Confira na fatura: no cartão em reais entram IOF e a cotação do banco.</span></label>)}
+      <label className="text-sm">Forma de pagamento<FormaSelect name="forma" defaultValue={formaPadrao} /></label>
+      <button className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground">Confirmar pagamento</button>
+    </form>
   );
 }
 

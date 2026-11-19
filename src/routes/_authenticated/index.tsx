@@ -16,11 +16,14 @@ import { carregarFinanceiro, limparEstoqueExemplo, LIMPEZA_EXEMPLOS, COMPRA, REC
 import { FORMAS_KEY, FORMAS_PADRAO, carregarFormas } from "@/lib/payment-methods";
 import { DatePeriodFilter } from "@/components/date-period-filter";
 import { intervaloPeriodo, dentroPeriodo, type Periodo, type Intervalo } from "@/lib/date-period";
-import { contaDaLista, movimentosDeContas, resumoDeContas, saldoTotal } from "@/lib/account-balances";
+import { comCotacoes, contaDaLista, despesasDeTaxas, ehEstrangeira, emMoedaDaConta, moedaDe, movimentosDeContas, resumoDeContas, saldoTotal, type Moeda } from "@/lib/account-balances";
+import { cotacaoDaMoeda } from "@/lib/cotacoes";
+import { useMercado } from "@/hooks/useMercado";
+import { carregarMetasMkt, contaDosAnuncios, lerExtra, METAS_MKT_KEY, roasAbaixoDaMeta } from "@/lib/marketing-metricas";
 import { EmprestimosTab } from "@/components/emprestimos";
 import { carregarEmprestimos, EMPRESTIMOS_KEY, jurosRecebidos, movimentosEmprestimos, type Emprestimo } from "@/lib/loans";
 import { brl, hojeLocal, MESES, pct, uid } from "@/lib/formatar";
-import { CatsCtx, ContasCtx, FormasCtx } from "@/components/painel/contextos";
+import { CatsCtx, ContasCtx, FormasCtx, MercadoCtx } from "@/components/painel/contextos";
 import { Card, Donut, Kpi } from "@/components/painel/ui";
 import { tip } from "@/components/painel/graficos";
 import { Modal } from "@/components/painel/nova-transacao";
@@ -34,7 +37,7 @@ import { calcularEmprestimo } from "@/lib/loans";
 import { usePersistente } from "@/hooks/usePersistente";
 import { useAuditoria, useObservar } from "@/hooks/useAuditoria";
 import type { ItemLixeira } from "@/lib/auditoria";
-import { carregarPagar, carregarRecorrentes, gerarRecorrentes, pagarConta, reabrirPorExclusao, religarDespesa, vencendo, PAGAR_KEY, RECORRENTES_KEY, type ContaPagar } from "@/lib/contas-pagar";
+import { carregarPagar, carregarRecorrentes, emReaisHoje, gerarRecorrentes, pagarConta, reabrirPorExclusao, religarDespesa, vencendo, PAGAR_KEY, RECORRENTES_KEY, type AjustePagamento, type ContaPagar } from "@/lib/contas-pagar";
 import { carregarContatos, CONTATOS_KEY, type Contato } from "@/lib/contatos";
 import { carregarConfigPE, carregarMetas, dreDoMes, metaDoMes, progressoMeta, ultimosMeses, METAS_KEY, PE_KEY } from "@/lib/relatorios";
 import { CONCILIACAO_KEY, type Conciliados, type LinhaExtrato } from "@/lib/conciliacao";
@@ -203,14 +206,20 @@ function Dashboard() {
   const [configPE, setConfigPE] = usePersistente(PE_KEY, (raw) => carregarConfigPE(raw, PE_FIXOS_PADRAO), { tiposFixos: PE_FIXOS_PADRAO, meses: 3 });
   const [conciliados, setConciliados] = usePersistente<Conciliados>(CONCILIACAO_KEY, (raw) => { try { const d: unknown = JSON.parse(raw ?? "{}"); return d && typeof d === "object" && !Array.isArray(d) ? (d as Conciliados) : {}; } catch { return {}; } }, {});
   const [limites, setLimites] = usePersistente(LIMITES_KEY, carregarLimites, { ...LIMITES_PADRAO });
+  const [metasMkt, setMetasMkt] = usePersistente(METAS_MKT_KEY, carregarMetasMkt, { porProduto: {} });
   const hoje = hojeLocal();
+
+  /* ---------- currencies: account rates (latest transfer) and today's market rates ---------- */
+  const contasC = useMemo(() => comCotacoes(contas, transf), [contas, transf]);
+  const { mercado } = useMercado();
+  const cotacaoMoeda = useCallback((m: Moeda) => cotacaoDaMoeda(m, contasC, mercado), [contasC, mercado]);
 
   // Recurring bills: create this month's bill (and any missed month) as soon as both lists are loaded.
   useEffect(() => {
     if (!pagarOk || !recOk) return;
-    const r = gerarRecorrentes(recorrentes, pagar, hoje.slice(0, 7), uid);
+    const r = gerarRecorrentes(recorrentes, pagar, hoje.slice(0, 7), uid, cotacaoMoeda);
     if (r) { setPagar(r.pagar); setRecorrentes(r.recs); }
-  }, [pagarOk, recOk, recorrentes, pagar, hoje, setPagar, setRecorrentes]);
+  }, [pagarOk, recOk, recorrentes, pagar, hoje, setPagar, setRecorrentes, cotacaoMoeda]);
 
   /* ---------- history + trash: every list is watched once it has loaded ---------- */
   const auditoria = useAuditoria(user?.email ?? "");
@@ -263,8 +272,8 @@ function Dashboard() {
   auditoria.restaurarRef.current = restaurar;
 
   /* ---------- bills to pay ---------- */
-  function pagarContaPagar(c: ContaPagar, data: string, conta: string, forma: string) {
-    const r = pagarConta(c, data, conta, forma, uid);
+  function pagarContaPagar(c: ContaPagar, data: string, conta: string, forma: string, ajuste?: AjustePagamento) {
+    const r = pagarConta(c, data, conta, forma, uid, ajuste);
     setDespesas((s) => [...s, r.despesa]);
     setPagar((s) => s.map((x) => (x.id === c.id ? r.conta : x)));
   }
@@ -311,12 +320,14 @@ function Dashboard() {
       : { id: p.id, data: p.data, produto: "Fiado: " + r.descricao, categoria: "Físico", qtd: 1, preco: p.valor, custo: 0, conta, forma: p.forma ?? r.forma };
   })), [receber]);
   const vendasMkt = mkt.filter((m) => m.faturamento > 0).map((m): Venda => ({ id: m.id, data: m.data, produto: m.produto, categoria: "Marketing Digital", qtd: 1, preco: m.faturamento, custo: 0, conta: m.conta }));
+  // Ads may be paid by another account (e.g. Kast in dollars): that account and amount ride in the row's obs.
   const despMkt = mkt.flatMap((m): Despesa[] => [
-    ...(m.anuncios ? [{ id: m.id + "a", data: m.data, descricao: `Anúncios · ${m.produto}`, tipo: "Anúncios (MKT)", valor: m.anuncios, conta: m.conta }] : []),
+    ...(m.anuncios ? [{ id: m.id + "a", data: m.data, descricao: `Anúncios · ${m.produto}`, tipo: "Anúncios (MKT)", valor: m.anuncios, conta: contaDosAnuncios(m), valorMoeda: lerExtra(m.obs).extra.ads }] : []),
     ...(m.operacao ? [{ id: m.id + "o", data: m.data, descricao: `Operação · ${m.produto}`, tipo: "Operação (MKT)", valor: m.operacao, conta: m.conta }] : []),
   ]);
   const todasV: Venda[] = [...vendas, ...vendasRecebidas, ...vendasMkt, ...jurosRecebidos(emprestimos)];
-  const todasD = [...despesas, ...despMkt];
+  // Exchange fees are expenses that move no account (the transfer already did).
+  const todasD = [...despesas, ...despMkt, ...despesasDeTaxas(transf, contasC)];
   const V = todasV.filter((v) => dentroPeriodo(v.data, intervalo));
   const futuro = receber.filter((r) => restaDe(r) > 0);
   // Purchases leave the account but are already counted as product cost at sale time.
@@ -324,7 +335,7 @@ function Dashboard() {
   // Stock purchases and profit distributed to partners leave the account but are not expenses.
   const D = Dp.filter((d) => !foraDoResultado(d.tipo));
   const distribuido = Dp.filter((d) => d.tipo === DISTRIBUICAO).reduce((s, d) => s + d.valor, 0);
-  const resumoContas = resumoDeContas(contas, [...movimentosDeContas({ contas, vendas: todasV, despesas: todasD, transf }), ...movimentosEmprestimos(emprestimos, (c) => contaDaLista(contas, c))].sort((a, b) => b.data.localeCompare(a.data)), receber);
+  const resumoContas = resumoDeContas(contasC, [...movimentosDeContas({ contas: contasC, vendas: todasV, despesas: todasD, transf }), ...emMoedaDaConta(contasC, movimentosEmprestimos(emprestimos, (c) => contaDaLista(contasC, c)))].sort((a, b) => b.data.localeCompare(a.data)), receber);
   const saldoContas = saldoTotal(resumoContas);
 
   const receita = V.reduce((s, v) => s + v.qtd * v.preco, 0);
@@ -355,8 +366,12 @@ function Dashboard() {
   /* ---------- forecast, alerts and goals ---------- */
   const receberAbertos = futuro.map((r) => ({ cliente: r.cliente, descricao: r.descricao, vencimento: r.vencimento, resta: restaDe(r) }));
   const emprestimosAbertos = emprestimos.filter((e) => !e.quitado).map((e) => ({ pessoa: e.pessoa, vencimento: e.vencimento, resta: calcularEmprestimo(e, hoje).resta }));
-  const fluxo30 = projetarFluxo({ saldoAtual: saldoContas, hoje, dias: 30, receber: receberAbertos, pagar, recorrentes, emprestimos: emprestimosAbertos });
-  const pagarAlerta = vencendo(pagar, hoje, 7);
+  // Bills in another currency enter the forecast at today's rate.
+  const pagarHoje = pagar.map((c) => (c.pagoEm ? c : emReaisHoje(c, cotacaoMoeda)));
+  const recorrentesHoje = recorrentes.map((r) => emReaisHoje(r, cotacaoMoeda));
+  const fluxo30 = projetarFluxo({ saldoAtual: saldoContas, hoje, dias: 30, receber: receberAbertos, pagar: pagarHoje, recorrentes: recorrentesHoje, emprestimos: emprestimosAbertos });
+  const roasBaixo = roasAbaixoDaMeta(mkt, metasMkt, hoje);
+  const pagarAlerta = vencendo(pagarHoje, hoje, 7);
   const pagarVencidas = pagar.filter((c) => !c.pagoEm && c.vencimento < hoje).length;
   const estoqueBaixo = estoque.filter((p) => (p.minimo ?? 5) > 0 && p.qtd <= (p.minimo ?? 5));
   const mesAtual = hoje.slice(0, 7);
@@ -382,7 +397,7 @@ function Dashboard() {
   const nomeConta = useCallback((id?: string) => contas.find((c) => c.id === contaDaLista(contas, id))?.nome ?? "—", [contas]);
   const planilhas = () => montarPlanilhas({
     nomeConta, vendas: todasV, despesas: todasD, transf,
-    saldos: resumoContas.map((r) => ({ nome: r.conta.nome, tipo: r.conta.tipo, inicial: r.conta.inicial, entrou: r.entrou, saiu: r.saiu, saldo: r.saldo })),
+    saldos: resumoContas.map((r) => ({ nome: r.conta.nome, tipo: ehEstrangeira(r.conta) ? `${r.conta.tipo} (${moedaDe(r.conta)}, saldo ≈ R$ ${r.saldoBRL.toFixed(2)})` : r.conta.tipo, inicial: r.conta.inicial, entrou: r.entrou, saiu: r.saiu, saldo: r.saldo })),
     receber: receber.map((r) => ({ cliente: r.cliente, descricao: r.descricao, vencimento: r.vencimento, valor: r.valor, pago: r.valor - restaDe(r), resta: restaDe(r) })),
     pagar, estoque,
     emprestimos: emprestimos.map((e) => { const c = calcularEmprestimo(e, hoje); return { pessoa: e.pessoa, valor: e.valor, data: e.data, vencimento: e.vencimento, juros: e.juros, pago: c.pago, resta: c.resta, status: c.status }; }),
@@ -419,7 +434,7 @@ function Dashboard() {
   ];
 
   return (
-    <CatsCtx.Provider value={cats}><ContasCtx.Provider value={contas}><FormasCtx.Provider value={formas}>
+    <CatsCtx.Provider value={cats}><ContasCtx.Provider value={contasC}><MercadoCtx.Provider value={mercado}><FormasCtx.Provider value={formas}>
     <div className="min-h-screen bg-background text-foreground">
       <div className="flex flex-col md:flex-row">
         <aside className="shrink-0 border-b border-border bg-card/60 md:sticky md:top-0 md:flex md:h-screen md:w-56 md:flex-col md:border-b-0 md:border-r">
@@ -474,7 +489,7 @@ function Dashboard() {
           onDelTransf={(id) => setTransf((s) => s.filter((x) => x.id !== id))} />}
         {aba === "marketing" && <>
           {mktErro && <p className="mb-4 text-sm text-destructive">{mktErro}</p>}
-          <MarketingTab itens={mkt} prods={mktProds} acoes={mktAcoes} />
+          <MarketingTab itens={mkt} prods={mktProds} acoes={mktAcoes} metas={metasMkt} setMetas={setMetasMkt} />
         </>}
         {aba === "pedidos" && <Pedidos products={estoque.map((e) => ({ id: e.id, name: e.produto, cost_price: e.custo, price: e.preco }))} />}
         {aba === "categorias" && <CategoriasTab cats={cats} setCats={setCats} formas={formas} setFormas={setFormas} />}
@@ -483,7 +498,7 @@ function Dashboard() {
         {aba === "pagar" && <ContasPagarTab itens={pagar} setItens={setPagar} recorrentes={recorrentes} setRecorrentes={setRecorrentes} fornecedores={nomesFornecedores} onPagar={pagarContaPagar} onDesfazer={desfazerContaPagar} />}
         {aba === "saude" && <SaudeTab resumo={resumoContas} vendas={todasV} despesas={todasD} receber={receberAbertos} emprestimosAReceber={emprestimosAbertos.reduce((s, e) => s + e.resta, 0)}
           estoque={estoque} pagar={pagar} primeiroNegativo={fluxo30.primeiroNegativo} limites={limites} setLimites={setLimites} onIr={setAba} />}
-        {aba === "fluxo" && <FluxoTab saldoAtual={saldoContas} receber={receberAbertos} pagar={pagar} recorrentes={recorrentes} emprestimos={emprestimosAbertos} />}
+        {aba === "fluxo" && <FluxoTab saldoAtual={saldoContas} receber={receberAbertos} pagar={pagarHoje} recorrentes={recorrentesHoje} emprestimos={emprestimosAbertos} />}
         {aba === "conciliacao" && <ConciliacaoTab resumo={resumoContas} conciliados={conciliados} setConciliados={setConciliados} onLancar={lancarDoExtrato} />}
         {aba === "contatos" && <ContatosTab contatos={contatos} setContatos={setContatos} vendas={vendas} receber={receber} pagar={pagar} pedidos={pedidosLimpos} />}
         {aba === "relatorios" && <RelatoriosTab vendas={todasV} despesas={todasD} estoque={estoque} metas={metas} setMetas={setMetas} configPE={configPE} setConfigPE={setConfigPE} tiposDespesa={cats.despesas}
@@ -501,7 +516,7 @@ function Dashboard() {
         </section>
 
         <Avisos hoje={hoje} pagar={pagarAlerta} receberVencidos={futuro.filter((r) => r.vencimento < hoje).map((r) => ({ id: r.id, cliente: r.cliente, resta: restaDe(r), vencimento: r.vencimento }))}
-          estoqueBaixo={estoqueBaixo} caixaNegativo={fluxo30.primeiroNegativo} onIr={setAba}
+          estoqueBaixo={estoqueBaixo} caixaNegativo={fluxo30.primeiroNegativo} onIr={setAba} roasBaixo={roasBaixo}
           abaixoDoMinimo={limites.caixaMinimo !== undefined && saldoContas < limites.caixaMinimo ? { saldo: saldoContas, minimo: limites.caixaMinimo } : null} />
         <MetasDoMes faturamento={progressoMeta(metaAtual.faturamento, dreAtual.receita, hoje, mesAtual)} lucro={progressoMeta(metaAtual.lucro, dreAtual.liquido, hoje, mesAtual)} onIr={() => setAba("relatorios")} />
 
@@ -614,6 +629,6 @@ function Dashboard() {
 
       {!modal && <button onClick={() => setModal(true)} aria-label="Novo lançamento" className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg md:hidden"><Plus size={26} /></button>}
     </div>
-    </FormasCtx.Provider></ContasCtx.Provider></CatsCtx.Provider>
+    </FormasCtx.Provider></MercadoCtx.Provider></ContasCtx.Provider></CatsCtx.Provider>
   );
 }

@@ -1,16 +1,18 @@
-import { AlertTriangle, BellRing, CalendarClock, HandCoins, Package, Target } from "lucide-react";
+import { AlertTriangle, BellRing, CalendarClock, HandCoins, Megaphone, Package, Target } from "lucide-react";
 import { brl, dataBR, pct } from "@/lib/formatar";
 import type { progressoMeta } from "@/lib/relatorios";
 
 type Aviso = { id: string; icone: React.ReactNode; texto: string; detalhe: string; tom: string; aba: string };
 
-export function Avisos({ hoje, pagar, receberVencidos, estoqueBaixo, caixaNegativo, abaixoDoMinimo = null, onIr }: {
+export function Avisos({ hoje, pagar, receberVencidos, estoqueBaixo, caixaNegativo, abaixoDoMinimo = null, roasBaixo = [], onIr }: {
   hoje: string;
   pagar: { id: string; descricao: string; vencimento: string; valor: number }[];
   receberVencidos: { id: string; cliente: string; resta: number; vencimento: string }[];
   estoqueBaixo: { id: string; produto: string; qtd: number }[];
   caixaNegativo: { data: string; saldo: number } | null;
   abaixoDoMinimo?: { saldo: number; minimo: number } | null;
+  /** Products whose ROAS over the last 7 days is below the goal. */
+  roasBaixo?: { produto: string; roas: number; meta: number }[];
   onIr: (aba: string) => void;
 }) {
   const vencidas = pagar.filter((c) => c.vencimento < hoje), proximas = pagar.filter((c) => c.vencimento >= hoje);
@@ -21,6 +23,7 @@ export function Avisos({ hoje, pagar, receberVencidos, estoqueBaixo, caixaNegati
     ...(vencidas.length ? [{ id: "vencidas", icone: <CalendarClock size={16} />, texto: `${vencidas.length} conta(s) a pagar vencida(s)`, detalhe: `${brl(soma(vencidas))} · ${vencidas.slice(0, 3).map((c) => c.descricao).join(", ")}`, tom: "text-destructive", aba: "pagar" }] : []),
     ...(proximas.length ? [{ id: "proximas", icone: <CalendarClock size={16} />, texto: `${proximas.length} conta(s) vencem nos próximos 7 dias`, detalhe: `${brl(soma(proximas))} · próxima em ${dataBR(proximas[0]!.vencimento)}`, tom: "text-accent", aba: "pagar" }] : []),
     ...(receberVencidos.length ? [{ id: "receber", icone: <HandCoins size={16} />, texto: `${receberVencidos.length} cliente(s) com pagamento atrasado`, detalhe: `${brl(receberVencidos.reduce((s, r) => s + r.resta, 0))} · ${receberVencidos.slice(0, 3).map((r) => r.cliente).join(", ")}`, tom: "text-accent", aba: "receber" }] : []),
+    ...(roasBaixo.length ? [{ id: "roas", icone: <Megaphone size={16} />, texto: `${roasBaixo.length} produto(s) com ROAS abaixo da meta`, detalhe: `Últimos 7 dias · ${roasBaixo.slice(0, 3).map((r) => `${r.produto} ${r.roas.toFixed(2)}x (meta ${r.meta.toFixed(2)}x)`).join(", ")}`, tom: "text-destructive", aba: "marketing" }] : []),
     ...(estoqueBaixo.length ? [{ id: "estoque", icone: <Package size={16} />, texto: `${estoqueBaixo.length} produto(s) com estoque baixo`, detalhe: estoqueBaixo.slice(0, 4).map((p) => `${p.produto} (${p.qtd})`).join(", "), tom: "text-warning", aba: "estoque" }] : []),
   ];
   if (!avisos.length) return null;

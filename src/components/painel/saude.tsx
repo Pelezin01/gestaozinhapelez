@@ -7,7 +7,7 @@ import {
   acoesSugeridas, capitalDeGiro, cicloDeCaixa, diasDeCaixa, historico, ponteLucroCaixa, saidaMediaDiaria, sinalCaixa, sinalGiro, sinalLucro,
   type Limites, type Movimento, type Sinal,
 } from "@/lib/saude";
-import type { ResumoConta } from "@/lib/account-balances";
+import { cotacaoOuUm, emReais, type ResumoConta } from "@/lib/account-balances";
 import { avisar } from "@/lib/avisar";
 import { Card } from "@/components/painel/ui";
 import { tip } from "@/components/painel/graficos";
@@ -33,8 +33,9 @@ export function SaudeTab({ resumo, vendas, despesas, receber, emprestimosARecebe
 }) {
   const hoje = hojeLocal(), mesAtual = hoje.slice(0, 7);
   const [mesPonte, setMesPonte] = useState(mesAtual);
-  const movs: Movimento[] = useMemo(() => resumo.flatMap((r) => r.movimentos), [resumo]);
-  const inicialTotal = resumo.reduce((s, r) => s + r.conta.inicial, 0);
+  // Cash analysis is in reais: foreign-account movements use their value in reais.
+  const movs: Movimento[] = useMemo(() => resumo.flatMap((r) => r.movimentos.map((m) => ({ ...m, valor: emReais(m) }))), [resumo]);
+  const inicialTotal = resumo.reduce((s, r) => s + r.conta.inicial * cotacaoOuUm(r.conta), 0);
   const caixa = resumo.reduce((s, r) => s + r.saldo, 0);
 
   // 1. Cash

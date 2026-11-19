@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, CalendarCheck, History, Wallet } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { ResumoConta } from "@/lib/account-balances";
+import { cotacaoOuUm, moedaDe, type ResumoConta } from "@/lib/account-balances";
+import { dinheiro } from "@/lib/formatar";
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const sinal = (n: number) => (n >= 0 ? "+" : "-") + brl(Math.abs(n));
+const sinal = (n: number, moeda = "BRL") => (n >= 0 ? "+" : "-") + dinheiro(Math.abs(n), moeda);
 /** Money leaving an account: no minus sign when nothing left (0 shows as plain "R$ 0,00"). */
-export const saidaBRL = (n: number) => (Math.abs(n) < 0.005 ? brl(0) : "-" + brl(Math.abs(n)));
+export const saidaBRL = (n: number, moeda = "BRL") => (Math.abs(n) < 0.005 ? dinheiro(0, moeda) : "-" + dinheiro(Math.abs(n), moeda));
 const dataBR = (d: string) => d.split("-").reverse().join("/");
 
 /** Day close per account: opening balance, ins, outs and closing balance for one local date. */
@@ -17,7 +18,8 @@ export function fechamentoDoDia(resumo: ResumoConta[], dia: string) {
     const entradas = doDia.filter((m) => m.valor > 0).reduce((s, m) => s + m.valor, 0);
     const saidas = Math.abs(doDia.filter((m) => m.valor < 0).reduce((s, m) => s + m.valor, 0));
     const inicial = r.conta.inicial + antes;
-    return { conta: r.conta, n: doDia.length, inicial, entradas, saidas, variacao: entradas - saidas, final: inicial + entradas - saidas };
+    const final = inicial + entradas - saidas;
+    return { conta: r.conta, moeda: moedaDe(r.conta), n: doDia.length, inicial, entradas, saidas, variacao: entradas - saidas, final, finalBRL: final * cotacaoOuUm(r.conta) };
   });
 }
 
@@ -28,7 +30,7 @@ export function BotoesRelatoriosContas({ resumo, hoje }: { resumo: ResumoConta[]
   const [conta, setConta] = useState("all");
   const fech = fechamentoDoDia(resumo, dia);
   const hist = resumo
-    .flatMap((r) => r.movimentos.map((m) => ({ ...m, nomeConta: r.conta.nome })))
+    .flatMap((r) => r.movimentos.map((m) => ({ ...m, nomeConta: r.conta.nome, moeda: moedaDe(r.conta) })))
     .filter((m) => (conta === "all" || m.conta === conta) && (tipo === "all" || (tipo === "in" ? m.valor > 0 : m.valor < 0)))
     .sort((a, b) => b.data.localeCompare(a.data));
   const sel = "rounded-md border border-input bg-background px-3 py-2 text-sm";
@@ -48,19 +50,19 @@ export function BotoesRelatoriosContas({ resumo, hoje }: { resumo: ResumoConta[]
               <div key={f.conta.id} className="rounded-xl border border-border bg-card p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-3"><span className="rounded-lg bg-primary/10 p-2 text-primary"><Wallet size={16} /></span><div><p className="font-semibold">{f.conta.nome}</p><p className="text-xs text-muted-foreground">{f.conta.tipo} • {f.n} movimento(s) no dia</p></div></div>
-                  <div className="text-right"><p className="text-xs text-muted-foreground">Saldo final do dia</p><p className={`text-xl font-bold ${f.final >= 0 ? "text-primary" : "text-destructive"}`}>{brl(f.final)}</p></div>
+                  <div className="text-right"><p className="text-xs text-muted-foreground">Saldo final do dia</p><p className={`text-xl font-bold ${f.final >= 0 ? "text-primary" : "text-destructive"}`}>{dinheiro(f.final, f.moeda)}</p></div>
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
-                  <div className="rounded-lg bg-muted p-2"><p className="text-[10px] uppercase text-muted-foreground">Saldo inicial</p><p className="text-sm font-semibold">{brl(f.inicial)}</p></div>
-                  <div className="rounded-lg bg-primary/10 p-2"><p className="text-[10px] uppercase text-muted-foreground">Entradas</p><p className="text-sm font-semibold text-primary">+{brl(f.entradas)}</p></div>
-                  <div className="rounded-lg bg-destructive/10 p-2"><p className="text-[10px] uppercase text-muted-foreground">Saídas</p><p className={`text-sm font-semibold ${Math.abs(f.saidas) < 0.005 ? "text-muted-foreground" : "text-destructive"}`}>{saidaBRL(f.saidas)}</p></div>
-                  <div className="rounded-lg bg-muted p-2"><p className="text-[10px] uppercase text-muted-foreground">Variação</p><p className="text-sm font-semibold">{sinal(f.variacao)}</p></div>
+                  <div className="rounded-lg bg-muted p-2"><p className="text-[10px] uppercase text-muted-foreground">Saldo inicial</p><p className="text-sm font-semibold">{dinheiro(f.inicial, f.moeda)}</p></div>
+                  <div className="rounded-lg bg-primary/10 p-2"><p className="text-[10px] uppercase text-muted-foreground">Entradas</p><p className="text-sm font-semibold text-primary">+{dinheiro(f.entradas, f.moeda)}</p></div>
+                  <div className="rounded-lg bg-destructive/10 p-2"><p className="text-[10px] uppercase text-muted-foreground">Saídas</p><p className={`text-sm font-semibold ${Math.abs(f.saidas) < 0.005 ? "text-muted-foreground" : "text-destructive"}`}>{saidaBRL(f.saidas, f.moeda)}</p></div>
+                  <div className="rounded-lg bg-muted p-2"><p className="text-[10px] uppercase text-muted-foreground">Variação</p><p className="text-sm font-semibold">{sinal(f.variacao, f.moeda)}</p></div>
                 </div>
               </div>
             ))}
             <div className="flex items-center justify-between rounded-xl border border-border bg-card p-4">
               <p className="font-semibold">Saldo consolidado no fim do dia</p>
-              <p className="text-xl font-bold text-primary">{brl(fech.reduce((s, f) => s + f.final, 0))}</p>
+              <p className="text-xl font-bold text-primary">{brl(fech.reduce((s, f) => s + f.finalBRL, 0))}</p>
             </div>
           </div>
         </DialogContent>
@@ -81,7 +83,7 @@ export function BotoesRelatoriosContas({ resumo, hoje }: { resumo: ResumoConta[]
                   <span className={`rounded-full p-2 ${m.valor >= 0 ? "bg-primary/10 text-primary" : "bg-destructive/10 text-destructive"}`}>{m.valor >= 0 ? <ArrowDownLeft size={14} /> : <ArrowUpRight size={14} />}</span>
                   <div className="min-w-0"><p className="text-sm font-semibold">{m.valor >= 0 ? "Entrada" : "Saída"} <span className="font-normal text-muted-foreground">• {m.nomeConta}</span></p><p className="truncate text-xs text-muted-foreground">{m.nome}</p></div>
                 </div>
-                <div className="text-right"><p className={`text-sm font-bold ${m.valor >= 0 ? "text-primary" : "text-destructive"}`}>{sinal(m.valor)}</p><p className="text-xs text-muted-foreground">{dataBR(m.data)}</p></div>
+                <div className="text-right"><p className={`text-sm font-bold ${m.valor >= 0 ? "text-primary" : "text-destructive"}`}>{sinal(m.valor, m.moeda)}</p><p className="text-xs text-muted-foreground">{dataBR(m.data)}</p></div>
               </div>
             ))}
           </div>

@@ -1,13 +1,21 @@
 import { COMPRA } from "@/lib/financial-storage";
 import { DISTRIBUICAO, PRO_LABORE } from "@/lib/partner-withdrawals";
+import { TAXA_CAMBIO } from "@/lib/account-balances";
 import type { Baixa } from "@/lib/estoque-vendas";
+import type { Moeda } from "@/lib/account-balances";
 
 export type Categoria = string;
 export type Mkt = { id: string; data: string; produto: string; faturamento: number; anuncios: number; operacao: number; obs: string; conta: string };
-export type Conta = { id: string; nome: string; tipo: string; inicial: number };
-export type Transf = { id: string; data: string; de: string; para: string; valor: number };
+/** `inicial` is in the account's currency; `cotacao` (reais per unit) is the typed rate of a foreign account. */
+export type Conta = { id: string; nome: string; tipo: string; inicial: number; moeda?: Moeda | undefined; cotacao?: number | undefined };
+/** `valor` leaves `de` in its currency; `valorDestino` is what reached `para` when the currencies differ. */
+export type Transf = { id: string; data: string; de: string; para: string; valor: number; valorDestino?: number | undefined;
+  /** Agreed rate (reais per unit); the shortfall of what arrived is a "Taxa de câmbio" expense. */
+  cotacao?: number | undefined };
 export type Cats = { receitas: string[]; despesas: string[] };
 export type Venda = { id: string; data: string; produto: string; categoria: Categoria; qtd: number; preco: number; custo: number; conta?: string | undefined; forma?: string | undefined; obs?: string | undefined; bruto?: number | undefined; cliente?: string | undefined;
+  /** Amount in the account's own currency when the sale went to a foreign account (valor stays in reais). */
+  valorMoeda?: number | undefined;
   /** Units this sale took from the stock, so deleting or editing it gives them back. */
   baixa?: Baixa | undefined };
 export type Estoque = { id: string; produto: string; qtd: number; custo: number; preco: number; minimo?: number | undefined; sku?: string | undefined };
@@ -26,7 +34,7 @@ export const TIPOS_CONTA = ["Banco", "Caixa", "Carteira Digital", "Corretora", "
 export const CATS: Categoria[] = ["Dólar", "Físico", "Digital", "Serviço", "Marketing Digital"];
 // System categories used by automatic launches; they cannot be removed.
 export const CATS_FIXAS = ["Marketing Digital"];
-export const TIPOS_FIXOS = [COMPRA, PRO_LABORE, DISTRIBUICAO, "Anúncios (MKT)", "Operação (MKT)"];
+export const TIPOS_FIXOS = [COMPRA, PRO_LABORE, DISTRIBUICAO, "Anúncios (MKT)", "Operação (MKT)", TAXA_CAMBIO];
 export const TIPOS = [COMPRA, "Anúncios (MKT)", "Operação (MKT)", "Marketing", "Aluguel", "Salários", PRO_LABORE, "Ferramentas", "Impostos", "Frete", "Outros"];
 
 export const KEY = "painel-financeiro-v1";

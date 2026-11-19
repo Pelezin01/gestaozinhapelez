@@ -1,4 +1,5 @@
 /** Builds every export sheet from the dashboard data (pure, so it can be tested). */
+import { lerExtra } from "@/lib/marketing-metricas";
 import type { Planilha } from "@/lib/exportar";
 import type { LinhaDRE } from "@/lib/relatorios";
 import { mesCurto } from "@/lib/formatar";
@@ -39,8 +40,8 @@ export function montarPlanilhas(d: DadosPlanilhas): Planilha[] {
       linhas: d.estoque.map((p) => [p.produto, p.sku ?? "", p.qtd, p.minimo ?? "", p.custo, p.preco, p.qtd * p.custo]) },
     { nome: "Empréstimos", colunas: ["Pessoa", "Valor", "Data", "Vencimento", "Juros % mês", "Pago", "Falta", "Status"], moeda: [1, 5, 6],
       linhas: d.emprestimos.map((e) => [e.pessoa, e.valor, e.data, e.vencimento, e.juros, e.pago, e.resta, e.status]) },
-    { nome: "Marketing digital", colunas: ["Data", "Produto", "Faturamento", "Anúncios", "Operação", "Resultado", "Observação"], moeda: [2, 3, 4, 5],
-      linhas: ord(d.marketing).map((m) => [m.data, m.produto, m.faturamento, m.anuncios, m.operacao, m.faturamento - m.anuncios - m.operacao, m.obs]) },
+    { nome: "Marketing digital", colunas: ["Data", "Produto", "Faturamento", "Anúncios", "Operação", "Resultado", "Vendas", "Anúncios na moeda da conta", "Cotação", "Observação"], moeda: [2, 3, 4, 5],
+      linhas: ord(d.marketing).map((m) => { const { texto, extra } = lerExtra(m.obs); return [m.data, m.produto, m.faturamento, m.anuncios, m.operacao, m.faturamento - m.anuncios - m.operacao, extra.vendas ?? "", extra.ads ?? "", extra.cot ?? "", texto]; }) },
     { nome: "Pedidos", colunas: ["Data", "Fornecedor", "Status", "Total", "Entrega", "Observação"], moeda: [3],
       linhas: [...d.pedidos].sort((a, b) => b.order_date.localeCompare(a.order_date)).map((p) => [p.order_date, p.supplier ?? "", STATUS_PEDIDO[p.status] ?? p.status, Number(p.total), p.delivery_date ?? "", p.notes ?? ""]) },
     { nome: "Clientes e fornecedores", colunas: ["Nome", "Tipo", "Telefone", "E-mail", "Documento", "Observação"], linhas: d.contatos.map((c) => [c.nome, c.tipo, c.telefone ?? "", c.email ?? "", c.documento ?? "", c.obs ?? ""]) },
