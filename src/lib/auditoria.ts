@@ -13,12 +13,12 @@ export const DIAS_LIXEIRA = 30;
 
 export type Area =
   | "vendas" | "despesas" | "transf" | "receber" | "estoque" | "emprestimos" | "contas"
-  | "pagar" | "recorrentes" | "contatos" | "marketing" | "pedidos";
+  | "pagar" | "recorrentes" | "contatos" | "marketing" | "pedidos" | "aportes";
 
 export const NOME_AREA: Record<Area, string> = {
   vendas: "Venda", despesas: "Despesa", transf: "Transferência", receber: "Conta a receber", estoque: "Produto",
   emprestimos: "Empréstimo", contas: "Conta", pagar: "Conta a pagar", recorrentes: "Recorrente", contatos: "Cliente/fornecedor",
-  marketing: "Marketing", pedidos: "Pedido",
+  marketing: "Marketing", pedidos: "Pedido", aportes: "Entrada de capital",
 };
 
 export type Acao = "criou" | "editou" | "excluiu" | "restaurou";
@@ -57,6 +57,7 @@ export function descreverItem(area: Area, x: Record<string, unknown>): { descric
     case "contatos": return { descricao: s(x["nome"]) };
     case "marketing": return { descricao: `${s(x["produto"])} (${s(x["data"]).split("-").reverse().join("/")})`, valor: n(x["faturamento"]) };
     case "pedidos": return { descricao: `Pedido${x["supplier"] ? " · " + s(x["supplier"]) : ""}`, valor: n(x["total"]) };
+    case "aportes": return { descricao: `${x["tipo"] === "alavancagem" ? "Alavancagem" : "Investimento"} · ${s(x["origem"])}`, valor: n(x["valor"]) };
   }
 }
 
@@ -65,7 +66,7 @@ const ROTULOS: Record<string, string> = {
   descricao: "descrição", tipo: "tipo", valor: "valor", cliente: "cliente", vencimento: "vencimento", pagamentos: "pagamentos", nome: "nome", inicial: "saldo inicial",
   minimo: "estoque mínimo", sku: "código", pessoa: "pessoa", juros: "juros", multaDia: "juros de atraso", quitado: "quitação", fornecedor: "fornecedor",
   pagoEm: "pagamento", dia: "dia do vencimento", ativo: "situação", fim: "término", inicio: "início", telefone: "telefone", email: "e-mail", documento: "documento",
-  obs: "observação", faturamento: "faturamento", anuncios: "anúncios", operacao: "operação", status: "status", total: "total", conciliado: "conciliação",
+  obs: "observação", faturamento: "faturamento", anuncios: "anúncios", operacao: "operação", status: "status", total: "total", conciliado: "conciliação", origem: "origem",
 };
 
 /** Which fields changed between two versions, in plain words ("estoque: 10 → 7"). */

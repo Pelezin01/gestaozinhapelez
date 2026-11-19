@@ -34,6 +34,7 @@ import { CategoriasTab } from "@/components/painel/categorias";
 import { CATS, KEY, KEY2, KEY3, KEY4, KEY5, TIPOS, restaDe, type Categoria, type Cats, type Conta, type Estoque, type Mkt, type Receber, type Transf, type Venda } from "@/components/painel/tipos";
 import { PRO_LABORE } from "@/lib/partner-withdrawals";
 import { calcularEmprestimo } from "@/lib/loans";
+import { APORTES_KEY, carregarAportes, movimentosAportes, type Aporte } from "@/lib/aportes";
 import { usePersistente } from "@/hooks/usePersistente";
 import { useAuditoria, useObservar } from "@/hooks/useAuditoria";
 import type { ItemLixeira } from "@/lib/auditoria";
@@ -205,6 +206,7 @@ function Dashboard() {
   const [metas, setMetas] = usePersistente(METAS_KEY, carregarMetas, { padrao: {}, meses: {} });
   const [configPE, setConfigPE] = usePersistente(PE_KEY, (raw) => carregarConfigPE(raw, PE_FIXOS_PADRAO), { tiposFixos: PE_FIXOS_PADRAO, meses: 3 });
   const [conciliados, setConciliados] = usePersistente<Conciliados>(CONCILIACAO_KEY, (raw) => { try { const d: unknown = JSON.parse(raw ?? "{}"); return d && typeof d === "object" && !Array.isArray(d) ? (d as Conciliados) : {}; } catch { return {}; } }, {});
+  const [aportes, setAportes, aportesOk] = usePersistente<Aporte[]>(APORTES_KEY, carregarAportes, []);
   const [limites, setLimites] = usePersistente(LIMITES_KEY, carregarLimites, { ...LIMITES_PADRAO });
   const [metasMkt, setMetasMkt] = usePersistente(METAS_MKT_KEY, carregarMetasMkt, { porProduto: {} });
   const hoje = hojeLocal();
@@ -239,6 +241,7 @@ function Dashboard() {
   useObservar("contatos", contatos, contatosOk, auditoria);
   useObservar("marketing", mkt, mktOk, auditoria);
   useObservar("pedidos", pedidosLimpos, pedidosOk, auditoria);
+  useObservar("aportes", aportes, aportesOk, auditoria);
 
   const repor = <T extends { id: string }>(set: React.Dispatch<React.SetStateAction<T[]>>, item: T) => set((s) => (s.some((x) => x.id === item.id) ? s : [...s, item]));
   function restaurar(i: ItemLixeira) {
@@ -258,6 +261,7 @@ function Dashboard() {
       case "contas": return repor(setContas, it as unknown as Conta);
       case "transf": return repor(setTransf, it as unknown as Transf);
       case "emprestimos": return repor(setEmprestimos, it as unknown as Emprestimo);
+      case "aportes": return repor(setAportes, it as unknown as Aporte);
       case "pagar": return repor(setPagar, it as unknown as ContaPagar);
       case "recorrentes": return repor(setRecorrentes, it as unknown as (typeof recorrentes)[number]);
       case "contatos": return repor(setContatos, it as unknown as Contato);
@@ -335,7 +339,7 @@ function Dashboard() {
   // Stock purchases and profit distributed to partners leave the account but are not expenses.
   const D = Dp.filter((d) => !foraDoResultado(d.tipo));
   const distribuido = Dp.filter((d) => d.tipo === DISTRIBUICAO).reduce((s, d) => s + d.valor, 0);
-  const resumoContas = resumoDeContas(contasC, [...movimentosDeContas({ contas: contasC, vendas: todasV, despesas: todasD, transf }), ...emMoedaDaConta(contasC, movimentosEmprestimos(emprestimos, (c) => contaDaLista(contasC, c)))].sort((a, b) => b.data.localeCompare(a.data)), receber);
+  const resumoContas = resumoDeContas(contasC, [...movimentosDeContas({ contas: contasC, vendas: todasV, despesas: todasD, transf }), ...emMoedaDaConta(contasC, movimentosEmprestimos(emprestimos, (c) => contaDaLista(contasC, c))), ...movimentosAportes(aportes, contasC, (c) => contaDaLista(contasC, c))].sort((a, b) => b.data.localeCompare(a.data)), receber);
   const saldoContas = saldoTotal(resumoContas);
 
   const receita = V.reduce((s, v) => s + v.qtd * v.preco, 0);
@@ -379,7 +383,7 @@ function Dashboard() {
   const metaAtual = metaDoMes(metas, mesAtual);
 
   // One automatic backup copy per day in this browser, a few seconds after everything has loaded.
-  const tudoCarregado = ready && contasOk && empOk && pagarOk && recOk && contatosOk && !!user;
+  const tudoCarregado = ready && contasOk && empOk && aportesOk && pagarOk && recOk && contatosOk && !!user;
   const copiaFeita = useRef(false);
   useEffect(() => {
     if (!tudoCarregado || copiaFeita.current || !user?.email) return;
@@ -480,7 +484,7 @@ function Dashboard() {
         </header>
 
         {aba === "movimentacoes" && <MovimentacoesTab vendas={V} despesas={D} />}
-        {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} despesas={todasD} resumo={resumoContas} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={excluirDespesa} onEditarRetirada={(d) => setDespesas((s) => s.map((x) => (x.id === d.id ? d : x)))} />}
+        {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} despesas={todasD} resumo={resumoContas} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={excluirDespesa} onEditarRetirada={(d) => setDespesas((s) => s.map((x) => (x.id === d.id ? d : x)))} aportes={aportes} setAportes={setAportes} />}
         {aba === "estoque" && <ProdutosTab itens={estoque} setItens={setEstoque} contas={contas} formas={formas} hoje={hojeLocal} compra={COMPRA} onCompra={(d) => setDespesas((x) => [d, ...x])} />}
         {aba === "transacoes" && <TransacoesTab vendas={vendas} recebidas={vendasRecebidas} vendasMkt={vendasMkt} despesas={despesas} despMkt={despMkt} transf={transf}
           contas={contas} contaPadrao={contas[0]?.id ?? ""} categorias={cats.receitas} tipos={cats.despesas} formas={formas} noPeriodo={(d) => dentroPeriodo(d, intervalo)}

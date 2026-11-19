@@ -12,8 +12,10 @@ import type { Mercado } from "@/lib/cotacoes";
 import { Card } from "@/components/painel/ui";
 import { CamposTransferencia, lerTransferencia } from "@/components/painel/transferencia";
 import { inp2, TIPOS_CONTA, type Conta, type Transf } from "@/components/painel/tipos";
+import { AportesSecao } from "@/components/painel/aportes";
+import type { Aporte } from "@/lib/aportes";
 
-export function ContasTab({ contas, setContas, transf, setTransf, despesas, resumo, onRetirada, onExcluirRetirada, onEditarRetirada }: { contas: Conta[]; setContas: React.Dispatch<React.SetStateAction<Conta[]>>; transf: Transf[]; setTransf: React.Dispatch<React.SetStateAction<Transf[]>>; despesas: Despesa[]; resumo: ResumoConta[]; onRetirada: (d: Despesa) => void; onExcluirRetirada: (id: string) => void; onEditarRetirada: (d: Despesa) => void }) {
+export function ContasTab({ contas, setContas, transf, setTransf, despesas, resumo, onRetirada, onExcluirRetirada, onEditarRetirada, aportes, setAportes }: { contas: Conta[]; setContas: React.Dispatch<React.SetStateAction<Conta[]>>; transf: Transf[]; setTransf: React.Dispatch<React.SetStateAction<Transf[]>>; despesas: Despesa[]; resumo: ResumoConta[]; onRetirada: (d: Despesa) => void; onExcluirRetirada: (id: string) => void; onEditarRetirada: (d: Despesa) => void; aportes: Aporte[]; setAportes: React.Dispatch<React.SetStateAction<Aporte[]>> }) {
   const hoje = hojeLocal();
   const mercado = useContext(MercadoCtx);
   const [aberta, setAberta] = useState<string | null>(null);
@@ -116,6 +118,7 @@ export function ContasTab({ contas, setContas, transf, setTransf, despesas, resu
           <p className="mt-2 text-xs text-muted-foreground">Transferências mudam só o saldo das contas — não contam como receita nem despesa. Entre moedas diferentes, cada conta recebe o valor na sua moeda.</p>
         </Card>
       </div>
+      <AportesSecao itens={aportes} setItens={setAportes} />
       <section aria-labelledby="retiradas-titulo" className="space-y-4 border-t border-border pt-6">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
           <h2 id="retiradas-titulo" className="font-display text-xl font-bold">Retiradas de sócios</h2>

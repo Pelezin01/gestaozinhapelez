@@ -75,6 +75,7 @@ export function ponteLucroCaixa(vendas: VendaR[], despesas: DespesaR[], movs: Mo
     { rotulo: "Compras de estoque", valor: -compras, ajuda: "Dinheiro que saiu para repor estoque. Vira custo só quando o produto for vendido." },
     { rotulo: "Lucros distribuídos aos sócios", valor: -despesas.filter((x) => x.data.startsWith(mes) && x.tipo === DISTRIBUICAO).reduce((s, x) => s + x.valor, 0), ajuda: "Parte do lucro que os sócios retiraram. Sai do caixa, mas não é despesa: é o destino do lucro." },
     { rotulo: "Empréstimos (valor emprestado e devolvido)", valor: emprestimos, ajuda: "Emprestar tira dinheiro do caixa e receber de volta devolve, sem ser lucro. Só os juros são lucro." },
+    { rotulo: "Entradas de capital (investimento e alavancagem)", valor: doMes.filter((m) => m.id.startsWith("apt")).reduce((s, m) => s + m.valor, 0), ajuda: "Dinheiro que veio de fora (sócio, investidor, banco). Aumenta o caixa sem ser lucro." },
   ].filter((p) => Math.abs(p.valor) >= 0.005);
   const explicado = d.liquido + passos.reduce((s, p) => s + p.valor, 0);
   const outros = r2(variacao - explicado);
