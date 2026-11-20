@@ -1,22 +1,44 @@
 import { useContext, useState } from "react";
 import { Trash2, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { brl, hojeLocal, uid } from "@/lib/formatar";
-import { ContasCtx, FormasCtx } from "@/components/painel/contextos";
+import { CatsCtx, ContasCtx, FormasCtx } from "@/components/painel/contextos";
 import { ContaSelect, FormaSelect } from "@/components/painel/contexto";
 import { Card, Kpi } from "@/components/painel/ui";
-import { inp2, pagoDe, restaDe, type Receber } from "@/components/painel/tipos";
+import { inp2, pagoDe, restaDe, type Estoque, type Receber, type Venda } from "@/components/painel/tipos";
 
-export function ReceberTab({ itens, setItens, onExcluir }: { itens: Receber[]; setItens: React.Dispatch<React.SetStateAction<Receber[]>>; onExcluir?: (r: Receber) => void }) {
+/** Credit-sale details that go with a sale; `descricao` overrides the default "Produto ×qtd". */
+export type Fiado = { cliente: string; vencimento: string; entrada: number; forma?: string | undefined; descricao?: string | undefined };
+
+export function ReceberTab({ itens, setItens, onExcluir, estoque = [], onVendaFiado }: { itens: Receber[]; setItens: React.Dispatch<React.SetStateAction<Receber[]>>; onExcluir?: (r: Receber) => void; estoque?: Estoque[]; onVendaFiado?: (v: Venda, fiado: Fiado) => void }) {
   const hoje = hojeLocal();
   const abertos = itens.filter((i) => restaDe(i) > 0);
   const vencidos = abertos.filter((i) => i.vencimento < hoje);
   const [valores, setValores] = useState<Record<string, string>>({});
+  const cats = useContext(CatsCtx);
+  // Picking a registered product makes this a real sale: it leaves the stock and counts its cost.
+  const [prodId, setProdId] = useState("");
+  const [qtd, setQtd] = useState("1");
+  const [valorTxt, setValorTxt] = useState<string | null>(null);
+  const [chave, setChave] = useState(0);
+  const prod = estoque.find((p) => p.id === prodId);
+  const q = Number(qtd) || 0;
+  const valorSugerido = prod && q > 0 ? String(+(prod.preco * q).toFixed(2)) : "";
+  const valorCampo = valorTxt ?? valorSugerido;
+  const produtos = [...estoque].sort((a, b) => a.produto.localeCompare(b.produto, "pt-BR"));
+  function limpar(form: HTMLFormElement) { form.reset(); setProdId(""); setQtd("1"); setValorTxt(null); setChave((k) => k + 1); }
   function add(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault(); const f = new FormData(e.currentTarget);
+    e.preventDefault(); const form = e.currentTarget; const f = new FormData(form);
     const valor = Number(f.get("valor")); const entrada = Math.min(valor, Number(f.get("entrada") || 0));
-    setItens((s) => [...s, { id: uid(), cliente: String(f.get("cliente")), descricao: String(f.get("descricao")), valor, vencimento: String(f.get("vencimento")),
-      conta: String(f.get("conta")), forma: String(f.get("forma")), pagamentos: entrada > 0 ? [{ id: uid(), data: hoje, valor: entrada, conta: String(f.get("conta")), forma: String(f.get("forma")) }] : [] }]);
-    e.currentTarget.reset();
+    const conta = String(f.get("conta")), forma = String(f.get("forma")), vencimento = String(f.get("vencimento")), cliente = String(f.get("cliente"));
+    if (prod && onVendaFiado) {
+      if (!(q > 0) || !(valor > 0)) return;
+      onVendaFiado({ id: uid(), data: hoje, produto: prod.produto, categoria: String(f.get("categoria") || cats.receitas[0] || "Físico"), qtd: q, preco: valor / q, custo: prod.custo, conta, forma, cliente },
+        { cliente, vencimento, entrada, forma, descricao: String(f.get("descricao") ?? "").trim() || undefined });
+      return limpar(form);
+    }
+    setItens((s) => [...s, { id: uid(), cliente, descricao: String(f.get("descricao")), valor, vencimento,
+      conta, forma, pagamentos: entrada > 0 ? [{ id: uid(), data: hoje, valor: entrada, conta, forma }] : [] }]);
+    limpar(form);
   }
   const contas = useContext(ContasCtx);
   const formas = useContext(FormasCtx);
@@ -38,17 +60,26 @@ export function ReceberTab({ itens, setItens, onExcluir }: { itens: Receber[]; s
         <Kpi label="Já recebido" value={brl(itens.reduce((s, i) => s + pagoDe(i), 0))} sub="Já entrou no painel" icon={<TrendingUp size={18} />} tone="text-primary" />
       </section>
       <Card title="Nova venda no fiado">
-        <form onSubmit={add} className="grid gap-2 md:grid-cols-6 md:items-end">
+        <form key={chave} onSubmit={add} className="grid gap-2 md:grid-cols-6 md:items-end">
           <label className="text-sm">Cliente<input name="cliente" required className={inp2} /></label>
-          <label className="text-sm">O que comprou<input name="descricao" required className={inp2} /></label>
-          <label className="text-sm">Valor total (R$)<input name="valor" type="number" min="0" step="any" required className={inp2} /></label>
+          {onVendaFiado && <label className="text-sm md:col-span-2">Produto<select value={prodId} onChange={(e) => { setProdId(e.target.value); setValorTxt(null); }} className={inp2}>
+            <option value="">Sem produto (só descrição)</option>
+            {produtos.map((p) => <option key={p.id} value={p.id}>{p.produto} · {p.qtd} em estoque</option>)}
+          </select></label>}
+          {prod && <label className="text-sm">Quantidade<input type="number" min="1" step="any" required value={qtd} onChange={(e) => { setQtd(e.target.value); setValorTxt(null); }} className={inp2} /></label>}
+          {prod && <label className="text-sm">Categoria<select name="categoria" className={inp2}>{cats.receitas.map((c) => <option key={c}>{c}</option>)}</select></label>}
+          <label className="text-sm">{prod ? "Descrição (opcional)" : "O que comprou"}<input name="descricao" required={!prod} placeholder={prod ? `${prod.produto} ×${q || 1}` : undefined} className={inp2} /></label>
+          <label className="text-sm">Valor total (R$)<input name="valor" type="number" min="0" step="any" required value={valorCampo} onChange={(e) => setValorTxt(e.target.value)} className={inp2} /></label>
           <label className="text-sm">Já pagou (R$)<input name="entrada" type="number" min="0" step="any" defaultValue={0} className={inp2} /></label>
           <label className="text-sm">Vencimento<input name="vencimento" type="date" required defaultValue={hoje} className={inp2} /></label>
           <label className="text-sm">Recebe na conta<ContaSelect name="conta" /></label>
           <label className="text-sm">Forma de pagamento<FormaSelect name="forma" /></label>
           <button className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground md:col-span-6">Adicionar</button>
         </form>
-        <p className="mt-2 text-xs text-muted-foreground">Só o valor efetivamente pago entra no painel, na data em que foi recebido.</p>
+        {prod && q > prod.qtd && <p role="alert" className="mt-2 text-xs text-destructive">Só há {prod.qtd} unidade(s) de {prod.produto} em estoque. O estoque vai a zero e a venda fica registrada com {q}.</p>}
+        <p className="mt-2 text-xs text-muted-foreground">{prod
+          ? `Sai ${q || 0} unidade(s) de ${prod.produto} do estoque agora. A receita e o custo entram no painel conforme o cliente for pagando. Excluir a conta devolve os produtos ao estoque.`
+          : "Só o valor efetivamente pago entra no painel, na data em que foi recebido."}</p>
       </Card>
       <Card title="Contas">
         <ul className="divide-y divide-border">

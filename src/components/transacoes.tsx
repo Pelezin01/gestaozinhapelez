@@ -4,13 +4,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import type { Despesa } from "@/lib/partner-withdrawals";
 import { comFormasUsadas } from "@/lib/payment-methods";
 
-export type TxVenda = { id: string; data: string; produto: string; categoria: string; qtd: number; preco: number; custo: number; conta?: string | undefined; forma?: string | undefined; obs?: string | undefined };
+export type TxVenda = { id: string; data: string; produto: string; categoria: string; qtd: number; preco: number; custo: number; conta?: string | undefined; forma?: string | undefined; obs?: string | undefined; cliente?: string | undefined };
 export type TxTransf = { id: string; data: string; de: string; para: string; valor: number; valorDestino?: number | undefined };
 type Conta = { id: string; nome: string };
 
 type Linha = {
   id: string; data: string; descricao: string; categoria: string; conta: string; valor: number; forma?: string | undefined;
-  tipo: "receita" | "despesa" | "transferencia"; origem: "venda" | "despesa" | "transf" | "fiado" | "marketing"; qtd?: number;
+  tipo: "receita" | "despesa" | "transferencia"; origem: "venda" | "despesa" | "transf" | "fiado" | "marketing"; qtd?: number; cliente?: string | undefined;
 };
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -23,6 +23,10 @@ export function TransacoesTab(props: {
   contas: Conta[]; contaPadrao: string; categorias: string[]; tipos: string[]; formas: string[]; noPeriodo: (data: string) => boolean;
   onEditVenda: (v: TxVenda) => void; onDelVenda: (id: string) => void;
   onEditDespesa: (d: Despesa) => void; onDelDespesa: (id: string) => void; onDelTransf: (id: string) => void;
+  /** Names suggested in the client field (registered clients and past ones). */
+  clientes?: string[];
+  /** Renames the client of the credit sale a received payment belongs to. */
+  onEditClienteFiado?: (pagamentoId: string, cliente: string) => void;
 }) {
   const { contas } = props;
   const nome = (id?: string) => contas.find((c) => c.id === (id || props.contaPadrao))?.nome ?? "—";
@@ -32,8 +36,9 @@ export function TransacoesTab(props: {
   const [forma, setForma] = useState("all");
   const [editV, setEditV] = useState<TxVenda | null>(null);
   const [editD, setEditD] = useState<Despesa | null>(null);
+  const [editF, setEditF] = useState<TxVenda | null>(null);
 
-  const v2l = (v: TxVenda, origem: Linha["origem"]): Linha => ({ id: v.id, data: v.data, descricao: v.obs ? `${v.produto} · ${v.obs}` : v.produto, categoria: v.categoria, conta: v.conta || props.contaPadrao, valor: v.qtd * v.preco, tipo: "receita", origem, qtd: v.qtd, forma: v.forma });
+  const v2l = (v: TxVenda, origem: Linha["origem"]): Linha => ({ id: v.id, data: v.data, descricao: v.obs ? `${v.produto} · ${v.obs}` : v.produto, categoria: v.categoria, conta: v.conta || props.contaPadrao, valor: v.qtd * v.preco, tipo: "receita", origem, qtd: v.qtd, forma: v.forma, cliente: v.cliente });
   const d2l = (d: Despesa, origem: Linha["origem"]): Linha => ({ id: d.id, data: d.data, descricao: d.descricao, categoria: d.tipo, conta: d.conta || props.contaPadrao, valor: d.valor, tipo: "despesa", origem, forma: d.forma });
   const todas: Linha[] = [
     ...props.vendas.map((v) => v2l(v, "venda")), ...props.recebidas.map((v) => v2l(v, "fiado")), ...props.vendasMkt.map((v) => v2l(v, "marketing")),
@@ -48,14 +53,16 @@ export function TransacoesTab(props: {
     && (tipo === "all" || l.tipo === tipo)
     && (conta === "all" || l.conta === conta || (l.origem === "transf" && props.transf.find((t) => t.id === l.id)?.para === conta))
     && (forma === "all" || (l.forma ?? "") === forma)
-    && (l.descricao + " " + l.categoria + " " + (l.forma ?? "")).toLowerCase().includes(busca.toLowerCase()));
+    && (l.descricao + " " + l.categoria + " " + (l.forma ?? "") + " " + (l.cliente ?? "")).toLowerCase().includes(busca.toLowerCase()));
   const entradas = lista.filter((l) => l.tipo === "receita").reduce((s, l) => s + l.valor, 0);
   const saidas = lista.filter((l) => l.tipo === "despesa").reduce((s, l) => s + l.valor, 0);
 
   const editar = (l: Linha) => {
     if (l.origem === "venda") setEditV(props.vendas.find((v) => v.id === l.id) ?? null);
     if (l.origem === "despesa") setEditD(props.despesas.find((d) => d.id === l.id) ?? null);
+    if (l.origem === "fiado") setEditF(props.recebidas.find((v) => v.id === l.id) ?? null);
   };
+  const clientes = [...new Set([...(props.clientes ?? []), ...todas.map((l) => l.cliente ?? "")])].filter(Boolean).sort((a, b) => a.localeCompare(b, "pt-BR"));
   const excluir = (l: Linha) => {
     if (!confirm("Excluir esta transação? Isso altera o saldo da conta e o fechamento.")) return;
     if (l.origem === "venda") props.onDelVenda(l.id);
@@ -102,11 +109,12 @@ export function TransacoesTab(props: {
                 const Icone = l.tipo === "receita" ? ArrowUpRight : l.tipo === "despesa" ? ArrowDownRight : ArrowRightLeft;
                 const tom = l.tipo === "receita" ? "text-primary" : l.tipo === "despesa" ? "text-destructive" : "text-muted-foreground";
                 const editavel = l.origem === "venda" || l.origem === "despesa";
+                const editaCliente = l.origem === "fiado" && !!props.onEditClienteFiado;
                 return (
                   <tr key={l.origem + l.id} className="border-b border-border last:border-0 hover:bg-muted/30">
                     <td className="px-4 py-3"><div className="flex items-center gap-3">
                       <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted ${tom}`}><Icone size={16} /></span>
-                      <div><p className="font-medium">{l.descricao}</p><p className="text-xs text-muted-foreground">{ORIGEM[l.origem]}</p></div>
+                      <div><p className="font-medium">{l.descricao}</p><p className="text-xs text-muted-foreground">{ORIGEM[l.origem]}{l.cliente ? ` · ${l.cliente}` : ""}</p></div>
                     </div></td>
                     <td className="px-4 py-3 text-muted-foreground">{l.qtd !== undefined ? Number(l.qtd.toFixed(2)) : "—"}</td>
                     <td className="px-4 py-3 text-muted-foreground">{l.categoria}</td>
@@ -115,8 +123,8 @@ export function TransacoesTab(props: {
                     <td className="px-4 py-3 text-muted-foreground">{dataBR(l.data)}</td>
                     <td className={`px-4 py-3 text-right font-semibold ${tom}`}>{l.tipo === "receita" ? "+" : l.tipo === "despesa" ? "−" : ""}{brl(l.valor)}</td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
-                      {editavel && <button aria-label="Editar transação" onClick={() => editar(l)} className="mr-2 text-muted-foreground hover:text-foreground"><Pencil size={14} /></button>}
-                      {(editavel || l.origem === "transf") ? <button aria-label="Excluir transação" onClick={() => excluir(l)} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
+                      {(editavel || editaCliente) && <button aria-label={editaCliente ? "Editar cliente" : "Editar transação"} title={editaCliente ? "Editar cliente" : undefined} onClick={() => editar(l)} className="mr-2 text-muted-foreground hover:text-foreground"><Pencil size={14} /></button>}
+                      {editaCliente ? null : (editavel || l.origem === "transf") ? <button aria-label="Excluir transação" onClick={() => excluir(l)} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
                         : <span className="text-xs text-muted-foreground" title="Edite na aba de origem">aba de origem</span>}
                     </td>
                   </tr>
@@ -130,8 +138,9 @@ export function TransacoesTab(props: {
       <Dialog open={!!editV} onOpenChange={(o) => { if (!o) setEditV(null); }}>
         <DialogContent><DialogHeader><DialogTitle>Editar venda</DialogTitle></DialogHeader>
           {editV && <form key={editV.id} className="grid gap-3" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget);
-            props.onEditVenda({ ...editV, data: String(f.get("data")), produto: String(f.get("produto")), categoria: String(f.get("categoria")), qtd: Number(f.get("qtd")), preco: Number(f.get("preco")), custo: Number(f.get("custo")), conta: String(f.get("conta")), forma: String(f.get("forma")) }); setEditV(null); }}>
+            props.onEditVenda({ ...editV, data: String(f.get("data")), produto: String(f.get("produto")), categoria: String(f.get("categoria")), qtd: Number(f.get("qtd")), preco: Number(f.get("preco")), custo: Number(f.get("custo")), conta: String(f.get("conta")), forma: String(f.get("forma")), cliente: String(f.get("cliente") ?? "").trim() || undefined }); setEditV(null); }}>
             <label className="text-sm">Produto<input name="produto" required defaultValue={editV.produto} className={inp} /></label>
+            <label className="text-sm">Cliente<input name="cliente" list="tx-clientes" defaultValue={editV.cliente ?? ""} placeholder="Sem cliente" className={inp} /></label>
             <div className="grid grid-cols-2 gap-3">
               <label className="text-sm">Data<input name="data" type="date" required defaultValue={editV.data} className={inp} /></label>
               <label className="text-sm">Categoria<select name="categoria" defaultValue={editV.categoria} className={inp}>{[...new Set([...props.categorias, editV.categoria])].map((c) => <option key={c}>{c}</option>)}</select></label>
@@ -145,6 +154,20 @@ export function TransacoesTab(props: {
           </form>}
         </DialogContent>
       </Dialog>
+
+      <Dialog open={!!editF} onOpenChange={(o) => { if (!o) setEditF(null); }}>
+        <DialogContent><DialogHeader><DialogTitle>Editar cliente do fiado</DialogTitle></DialogHeader>
+          {editF && <form key={editF.id} className="grid gap-3" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget);
+            const cliente = String(f.get("cliente") ?? "").trim(); if (!cliente) return;
+            props.onEditClienteFiado?.(editF.id, cliente); setEditF(null); }}>
+            <p className="text-sm text-muted-foreground">{editF.produto} · recebido em {dataBR(editF.data)} · {brl(editF.qtd * editF.preco)}</p>
+            <label className="text-sm">Cliente<input name="cliente" list="tx-clientes" required defaultValue={editF.cliente ?? ""} className={inp} /></label>
+            <p className="text-xs text-muted-foreground">Muda o cliente da conta a receber inteira: todos os pagamentos dela passam para o novo nome. Valores, datas e estoque não mudam.</p>
+            <button className="rounded-lg bg-primary py-2 font-semibold text-primary-foreground">Salvar alterações</button>
+          </form>}
+        </DialogContent>
+      </Dialog>
+      <datalist id="tx-clientes">{clientes.map((c) => <option key={c} value={c} />)}</datalist>
 
       <Dialog open={!!editD} onOpenChange={(o) => { if (!o) setEditD(null); }}>
         <DialogContent><DialogHeader><DialogTitle>Editar despesa</DialogTitle></DialogHeader>

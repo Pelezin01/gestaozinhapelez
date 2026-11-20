@@ -10,7 +10,7 @@ import { ContaSelect, FormaSelect } from "@/components/painel/contexto";
 import type { Estoque, Transf, Venda } from "@/components/painel/tipos";
 import type { ContaPagar } from "@/lib/contas-pagar";
 
-export function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf, clientes = [], fornecedores = [], onContaPagar }: { onClose: () => void; produtos: string[]; estoque: Estoque[]; onVenda: (v: Venda, fiado?: { cliente: string; vencimento: string; entrada: number; forma?: string | undefined }) => void; onDespesa: (d: Despesa) => void; onTransf: (t: Transf) => void; clientes?: string[]; fornecedores?: string[]; onContaPagar?: (c: ContaPagar) => void }) {
+export function Modal({ onClose, produtos, estoque, onVenda, onDespesa, onTransf, clientes = [], fornecedores = [], onContaPagar }: { onClose: () => void; produtos: string[]; estoque: Estoque[]; onVenda: (v: Venda, fiado?: { cliente: string; vencimento: string; entrada: number; forma?: string | undefined; descricao?: string | undefined }) => void; onDespesa: (d: Despesa) => void; onTransf: (t: Transf) => void; clientes?: string[]; fornecedores?: string[]; onContaPagar?: (c: ContaPagar) => void }) {
   const hoje = hojeLocal();
   const cats = useContext(CatsCtx);
   const contas = useContext(ContasCtx);

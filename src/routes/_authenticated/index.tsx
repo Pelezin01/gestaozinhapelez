@@ -27,7 +27,7 @@ import { CatsCtx, ContasCtx, FormasCtx, MercadoCtx } from "@/components/painel/c
 import { Card, Donut, Kpi } from "@/components/painel/ui";
 import { tip } from "@/components/painel/graficos";
 import { Modal } from "@/components/painel/nova-transacao";
-import { ReceberTab } from "@/components/painel/receber";
+import { ReceberTab, type Fiado } from "@/components/painel/receber";
 import { MarketingTab } from "@/components/painel/marketing";
 import { ContasTab } from "@/components/painel/contas";
 import { CategoriasTab } from "@/components/painel/categorias";
@@ -309,6 +309,17 @@ function Dashboard() {
     setReceber((s) => s.filter((x) => x.id !== rec.id));
   }
 
+  /** A new sale (paid, or on credit when `fiado` is given) takes its units from the product with the same name. */
+  function registrarVenda(v: Venda, fiado?: Fiado) {
+    const b = baixarEstoque(estoque, v.produto, v.qtd);
+    if (b.baixa) setEstoque(b.estoque);
+    const baixa = b.baixa ?? SEM_BAIXA;
+    if (!fiado) return setVendas((s) => [...s, { ...v, baixa }]);
+    const total = v.qtd * v.preco;
+    setReceber((s) => [...s, { baixa, id: uid(), cliente: fiado.cliente, descricao: fiado.descricao || `${v.produto} ×${v.qtd}`, valor: total, vencimento: fiado.vencimento, conta: v.conta, forma: fiado.forma,
+      pagamentos: fiado.entrada > 0 ? [{ id: uid(), data: v.data, valor: Math.min(fiado.entrada, total), conta: v.conta, forma: fiado.forma }] : [], venda: { produto: v.produto, categoria: v.categoria, qtd: v.qtd, preco: v.preco, custo: v.custo } }]);
+  }
+
   /** Deleting an expense that paid a bill reopens the bill, so both lists stay consistent. */
   const excluirDespesa = (id: string) => {
     setDespesas((s) => s.filter((x) => x.id !== id));
@@ -320,8 +331,8 @@ function Dashboard() {
     const f = r.valor ? p.valor / r.valor : 0;
     const v = r.venda;
     const conta = p.conta ?? r.conta;
-    return v ? { id: p.id, data: p.data, produto: v.produto, categoria: v.categoria, qtd: v.qtd * f, preco: v.preco, custo: v.custo, conta, forma: p.forma ?? r.forma }
-      : { id: p.id, data: p.data, produto: "Fiado: " + r.descricao, categoria: "Físico", qtd: 1, preco: p.valor, custo: 0, conta, forma: p.forma ?? r.forma };
+    return v ? { id: p.id, data: p.data, produto: v.produto, categoria: v.categoria, qtd: v.qtd * f, preco: v.preco, custo: v.custo, conta, forma: p.forma ?? r.forma, cliente: r.cliente }
+      : { id: p.id, data: p.data, produto: "Fiado: " + r.descricao, categoria: "Físico", qtd: 1, preco: p.valor, custo: 0, conta, forma: p.forma ?? r.forma, cliente: r.cliente };
   })), [receber]);
   const vendasMkt = mkt.filter((m) => m.faturamento > 0).map((m): Venda => ({ id: m.id, data: m.data, produto: m.produto, categoria: "Marketing Digital", qtd: 1, preco: m.faturamento, custo: 0, conta: m.conta }));
   // Ads may be paid by another account (e.g. Kast in dollars): that account and amount ride in the row's obs.
@@ -490,14 +501,15 @@ function Dashboard() {
           contas={contas} contaPadrao={contas[0]?.id ?? ""} categorias={cats.receitas} tipos={cats.despesas} formas={formas} noPeriodo={(d) => dentroPeriodo(d, intervalo)}
           onEditVenda={editarVenda} onDelVenda={excluirVenda}
           onEditDespesa={(d) => setDespesas((s) => s.map((x) => x.id === d.id ? d : x))} onDelDespesa={excluirDespesa}
-          onDelTransf={(id) => setTransf((s) => s.filter((x) => x.id !== id))} />}
+          onDelTransf={(id) => setTransf((s) => s.filter((x) => x.id !== id))}
+          clientes={nomesClientes} onEditClienteFiado={(pagId, cliente) => setReceber((s) => s.map((r) => (r.pagamentos.some((p) => p.id === pagId) ? { ...r, cliente } : r)))} />}
         {aba === "marketing" && <>
           {mktErro && <p className="mb-4 text-sm text-destructive">{mktErro}</p>}
           <MarketingTab itens={mkt} prods={mktProds} acoes={mktAcoes} metas={metasMkt} setMetas={setMetasMkt} />
         </>}
         {aba === "pedidos" && <Pedidos products={estoque.map((e) => ({ id: e.id, name: e.produto, cost_price: e.custo, price: e.preco }))} />}
         {aba === "categorias" && <CategoriasTab cats={cats} setCats={setCats} formas={formas} setFormas={setFormas} />}
-        {aba === "receber" && <ReceberTab itens={receber} setItens={setReceber} onExcluir={excluirReceber} />}
+        {aba === "receber" && <ReceberTab itens={receber} setItens={setReceber} onExcluir={excluirReceber} estoque={estoque} onVendaFiado={registrarVenda} />}
         {aba === "emprestimos" && <EmprestimosTab hoje={hojeLocal()} itens={emprestimos} setItens={setEmprestimos} contas={contas} />}
         {aba === "pagar" && <ContasPagarTab itens={pagar} setItens={setPagar} recorrentes={recorrentes} setRecorrentes={setRecorrentes} fornecedores={nomesFornecedores} onPagar={pagarContaPagar} onDesfazer={desfazerContaPagar} />}
         {aba === "saude" && <SaudeTab resumo={resumoContas} vendas={todasV} despesas={todasD} receber={receberAbertos} emprestimosAReceber={emprestimosAbertos.reduce((s, e) => s + e.resta, 0)}
@@ -621,14 +633,7 @@ function Dashboard() {
       </div>
 
       {modal && <Modal onClose={() => setModal(false)} produtos={[...new Set(vendas.map((v) => v.produto))]}
-        estoque={estoque} onVenda={(v, fiado) => {
-          const b = baixarEstoque(estoque, v.produto, v.qtd);
-          if (b.baixa) setEstoque(b.estoque);
-          const baixa = b.baixa ?? SEM_BAIXA;
-          if (!fiado) setVendas((s) => [...s, { ...v, baixa }]);
-          if (fiado) setReceber((s) => [...s, { baixa, id: uid(), cliente: fiado.cliente, descricao: `${v.produto} ×${v.qtd}`, valor: v.qtd * v.preco, vencimento: fiado.vencimento, conta: v.conta, forma: fiado.forma,
-            pagamentos: fiado.entrada > 0 ? [{ id: uid(), data: v.data, valor: Math.min(fiado.entrada, v.qtd * v.preco), conta: v.conta, forma: fiado.forma }] : [], venda: { produto: v.produto, categoria: v.categoria, qtd: v.qtd, preco: v.preco, custo: v.custo } }]);
-        }} onDespesa={(d) => setDespesas((s) => [...s, d])} onTransf={(t) => setTransf((s) => [...s, t])}
+        estoque={estoque} onVenda={registrarVenda} onDespesa={(d) => setDespesas((s) => [...s, d])} onTransf={(t) => setTransf((s) => [...s, t])}
         clientes={nomesClientes} fornecedores={nomesFornecedores} onContaPagar={(c) => setPagar((s) => [...s, c])} />}
 
       {!modal && <button onClick={() => setModal(true)} aria-label="Novo lançamento" className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg md:hidden"><Plus size={26} /></button>}
