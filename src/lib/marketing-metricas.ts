@@ -67,6 +67,14 @@ export function somarPendentesManuais(ps: PendenteManual[], taxaMedia: number) {
   return ps.reduce((s, p) => ({ n: s.n + p.qtd, valor: s.valor + p.valor, liquido: s.liquido + (p.liquido ?? p.valor * (1 - t)) }), { n: 0, valor: 0, liquido: 0 });
 }
 
+/** Recovery % (0–100) that takes the month's profit to zero; 0 when already profitable, null when even 100% is not enough. */
+export function percentualParaEmpatar(lucro: number, liquidoPendente: number): number | null {
+  if (lucro >= 0) return 0;
+  if (!(liquidoPendente > 0)) return null;
+  const p = (-lucro / liquidoPendente) * 100;
+  return p <= 100 ? p : null;
+}
+
 /** Recovering `taxa` (0–1) of the pending sales: extra revenue, extra fees and extra cash/profit (ads were already paid). */
 export function projetarRecuperacao(p: { n: number; valor: number; liquido: number }, taxa: number) {
   return { vendas: p.n * taxa, faturamento: p.valor * taxa, taxas: (p.valor - p.liquido) * taxa, caixa: p.liquido * taxa };

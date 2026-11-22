@@ -5,7 +5,7 @@ import { gerarResumoSemanal } from "@/lib/marketing-summary.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { brl, cotacaoFmt, dinheiro, hojeLocal, pct, r2, uid } from "@/lib/formatar";
 import { ehEstrangeira, moedaDe, simboloDe } from "@/lib/account-balances";
-import { arredondarParaCima, carregarPendentesManuais, gravarExtra, lerExtra, metaDoProduto, pendentesDe, PENDENTES_KEY, projetarRecuperacao, roasEquilibrio, somarPendentesManuais, type PendenteManual, porProduto as calcularPorProduto, roasAbaixoDaMeta, type MetasMkt } from "@/lib/marketing-metricas";
+import { arredondarParaCima, carregarPendentesManuais, gravarExtra, lerExtra, metaDoProduto, pendentesDe, PENDENTES_KEY, percentualParaEmpatar, projetarRecuperacao, roasEquilibrio, somarPendentesManuais, type PendenteManual, porProduto as calcularPorProduto, roasAbaixoDaMeta, type MetasMkt } from "@/lib/marketing-metricas";
 import { ContasCtx, MercadoCtx } from "@/components/painel/contextos";
 import { ContaSelect } from "@/components/painel/contexto";
 import { Card, Kpi } from "@/components/painel/ui";
@@ -261,13 +261,38 @@ function VendasPendentes({ doMes, fat, ads, op, prods, manuais, setManuais, hoje
           <label className="flex flex-wrap items-center gap-2 text-sm font-semibold">Se eu recuperar
             <input type="number" min="0" max="100" step="1" value={taxa} onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n) && n >= 0 && n <= 100) setTaxa(n); }} aria-label="Porcentagem de recuperação" className="w-20 rounded-md border border-input bg-background px-2 py-1 text-right" />
             % dessas vendas</label>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            <input type="range" min="0" max="100" step="1" value={taxa} onChange={(e) => setTaxa(Number(e.target.value))} aria-label="Ajustar porcentagem de recuperação" className="min-w-40 flex-1 accent-[var(--primary)]" />
+            <div className="flex flex-wrap gap-1">
+              {[8, 15, 25, 50].map((v) => <button key={v} type="button" onClick={() => setTaxa(v)} aria-pressed={taxa === v} className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${taxa === v ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:bg-muted"}`}>{v}%</button>)}
+            </div>
+          </div>
           <p className="mt-2 text-sm">≈ <b>{rec.vendas.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}</b> venda(s) a mais e <b className="text-primary">+{brl(rec.caixa)}</b> de caixa{rec.taxas > 0 ? ` (já sem ${brl(rec.taxas)} de taxas)` : ""}.</p>
           <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-3">
             <li>Faturamento: {brl(fat)} → <b>{brl(fat + rec.faturamento)}</b></li>
             <li>Lucro do mês: <span className={tom(lucro)}>{brl(lucro)}</span> → <b className={tom(lucroCom)}>{brl(lucroCom)}</b></li>
             {ads > 0 && <li>ROAS: {roas.toFixed(2)}x → <b>{roasCom.toFixed(2)}x</b></li>}
           </ul>
+          {lucro < 0 && (() => { const pe = percentualParaEmpatar(lucro, p.liquido); return <p className={`mt-2 text-sm font-semibold ${pe !== null && taxa >= pe ? "text-primary" : "text-accent"}`}>{pe === null ? "Mesmo recuperando 100% das pendentes, o mês continua no prejuízo." : `Recuperando ${Math.ceil(pe)}% das pendentes o mês sai do prejuízo.`}</p>; })()}
           <p className="mt-2 text-xs text-muted-foreground">Os anúncios dessas vendas já foram pagos, então o que for recuperado vira lucro (menos a taxa da plataforma). É só uma projeção: nada disso entra no faturamento, no caixa ou nos relatórios até a venda ser paga.</p>
+        </div>
+        <div className="overflow-x-auto">
+          <p className="mb-1 text-sm font-semibold">Cenários de recuperação</p>
+          <table className="w-full text-sm">
+            <thead className="text-left text-muted-foreground"><tr className="border-b border-border"><th className="py-2">Recuperação</th><th className="text-right">Vendas a mais</th><th className="text-right">Caixa a mais</th><th className="text-right">Faturamento</th><th className="text-right">Lucro do mês</th>{ads > 0 && <th className="text-right">ROAS</th>}</tr></thead>
+            <tbody>{[...new Set([5, 8, 10, 15, 20, 25, 30, 50, 75, 100, taxa])].sort((a, b) => a - b).map((v) => {
+              const c = projetarRecuperacao(p, v / 100), lu = lucro + c.caixa;
+              return <tr key={v} onClick={() => setTaxa(v)} className={`cursor-pointer border-b border-border/50 hover:bg-muted/40 ${v === taxa ? "bg-primary/10 font-semibold" : ""}`}>
+                <td className="py-1.5">{v}%</td>
+                <td className="text-right">{c.vendas.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}</td>
+                <td className="text-right text-primary">+{brl(c.caixa)}</td>
+                <td className="text-right">{brl(fat + c.faturamento)}</td>
+                <td className={`text-right ${tom(lu)}`}>{brl(lu)}</td>
+                {ads > 0 && <td className="text-right">{((fat + c.faturamento) / ads).toFixed(2)}x</td>}
+              </tr>;
+            })}</tbody>
+          </table>
+          <p className="mt-1 text-xs text-muted-foreground">Clique numa linha para ver esse cenário em detalhe acima.</p>
         </div></>}
 
         <form onSubmit={adicionar} className="grid gap-2 rounded-lg border border-border p-3 md:grid-cols-6 md:items-end">

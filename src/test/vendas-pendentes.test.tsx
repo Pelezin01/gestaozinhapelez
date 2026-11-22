@@ -120,3 +120,45 @@ describe("vendas pendentes lançadas à mão", () => {
     expect(JSON.parse(localStorage.getItem("painel-mkt-pendentes-v1")!)).toHaveLength(1);
   });
 });
+
+import { percentualParaEmpatar } from "@/lib/marketing-metricas";
+
+describe("cenários de recuperação", () => {
+  it("calcula a % que zera o prejuízo", () => {
+    expect(percentualParaEmpatar(-120, 663.4)).toBeCloseTo(18.09, 2);
+    expect(percentualParaEmpatar(50, 663.4)).toBe(0);
+    expect(percentualParaEmpatar(-1000, 663.4)).toBeNull();
+    expect(percentualParaEmpatar(-10, 0)).toBeNull();
+  });
+
+  it("controle deslizante, atalhos e tabela de cenários mudam a projeção", () => {
+    localStorage.removeItem("painel-mkt-recuperacao-v1");
+    localStorage.removeItem("painel-mkt-pendentes-v1");
+    const hoje = hojeLocal();
+    const itens: Mkt[] = [{ id: "a", data: hoje, produto: "Zap", faturamento: 1000, anuncios: 1000, operacao: 120, obs: gravarExtra("", { vendas: 26, pend: 20, pendv: 758, pendl: 663.4 }), conta: "c" }];
+    const acoes = { addLanc: vi.fn(), addVarios: vi.fn(), delLanc: vi.fn(), delVarios: vi.fn(), addProd: vi.fn(), delProd: vi.fn() } as unknown as MktAcoes;
+    function Tela() {
+      const [metas, setMetas] = useState<MetasMkt>({ porProduto: {} });
+      return <MercadoCtx.Provider value={null}><ContasCtx.Provider value={[{ id: "c", nome: "AGP PJ", tipo: "Banco", inicial: 0 }]}>
+        <MarketingTab itens={itens} prods={["Zap"]} acoes={acoes} metas={metas} setMetas={setMetas} />
+      </ContasCtx.Provider></MercadoCtx.Provider>;
+    }
+    render(<Tela />);
+    const card = screen.getByRole("heading", { name: "Vendas pendentes" }).closest("div.rounded-xl") as HTMLElement;
+    const t = () => card.textContent!.replace(/\s/g, " ");
+    expect(t()).toContain("Recuperando 19% das pendentes o mês sai do prejuízo.");
+    // Scenario table: 50% → +R$ 331,70 of cash, profit R$ 211,70.
+    const linha50 = within(card).getByText("50%", { selector: "td" }).closest("tr")!;
+    expect(linha50.textContent!.replace(/\s/g, " ")).toContain("+R$ 331,70");
+    expect(linha50.textContent!.replace(/\s/g, " ")).toContain("R$ 211,70");
+    fireEvent.click(linha50);
+    expect((screen.getByLabelText("Porcentagem de recuperação") as HTMLInputElement).value).toBe("50");
+    // Slider and shortcut buttons.
+    fireEvent.change(screen.getByLabelText("Ajustar porcentagem de recuperação"), { target: { value: "30" } });
+    expect((screen.getByLabelText("Porcentagem de recuperação") as HTMLInputElement).value).toBe("30");
+    expect(t()).toContain("+R$ 199,02");
+    fireEvent.click(within(card).getByRole("button", { name: "15%" }));
+    expect(t()).toContain("+R$ 99,51");
+    expect(localStorage.getItem("painel-mkt-recuperacao-v1")).toBe("15");
+  });
+});
