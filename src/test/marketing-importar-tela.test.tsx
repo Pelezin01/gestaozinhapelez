@@ -1,0 +1,58 @@
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { ContasCtx, MercadoCtx } from "@/components/painel/contextos";
+import { ImportarMetricas } from "@/components/painel/marketing-importar";
+import { anunciosEmReais } from "@/lib/marketing-importar";
+import { lerExtra } from "@/lib/marketing-metricas";
+import { lerCSV } from "@/lib/conciliacao";
+
+const contas = [
+  { id: "nu", nome: "Nubank", tipo: "Banco", inicial: 0 },
+  { id: "kast", nome: "Kast", tipo: "Carteira Digital", inicial: 0, moeda: "USD" as const, cotacao: 5 },
+];
+
+function arquivo(txt: string, nome = "utmify.csv") {
+  const f = new File([txt], nome, { type: "text/csv" });
+  // jsdom may lack Blob.arrayBuffer
+  if (!("arrayBuffer" in f) || typeof f.arrayBuffer !== "function") Object.defineProperty(f, "arrayBuffer", { value: async () => new TextEncoder().encode(txt).buffer });
+  return f;
+}
+
+async function importar(txt: string, nome?: string) {
+  const addVarios = vi.fn(async () => true);
+  render(<MercadoCtx.Provider value={null}><ContasCtx.Provider value={contas}>
+    <ImportarMetricas itens={[]} prods={["Curso X"]} addVarios={addVarios} addProd={vi.fn(async () => {})} />
+  </ContasCtx.Provider></MercadoCtx.Provider>);
+  fireEvent.change(screen.getByLabelText("Arquivo de métricas"), { target: { files: [arquivo(txt, nome)] } });
+  await screen.findByRole("button", { name: /Importar 1 dia/ });
+  return addVarios;
+}
+
+describe("anúncios pagos em dólar com planilha em reais", () => {
+  it("detecta a moeda da coluna de gastos", () => {
+    expect(anunciosEmReais(lerCSV("Data;Gastos\n01/11/2026;R$ 10,00"), 0, 1)).toBe(true);
+    expect(anunciosEmReais(lerCSV("Day;Amount spent (USD)\n2026-11-01;10.00"), 0, 1)).toBe(false);
+    expect(anunciosEmReais(lerCSV("Data;Gastos\n01/11/2026;10,00"), 0, 1)).toBe(true);
+  });
+
+  it("planilha em R$: o resultado usa o valor em reais e da Kast saem os dólares equivalentes", async () => {
+    const addVarios = await importar("Data;Gastos;Faturamento;Vendas\n21/11/2026;R$ 1.000,00;R$ 1.500,00;10");
+    expect((screen.getByLabelText("Valores de anúncios no arquivo estão em") as HTMLSelectElement).value).toBe("BRL");
+    fireEvent.click(screen.getByRole("button", { name: /Importar 1 dia/ }));
+    await waitFor(() => expect(addVarios).toHaveBeenCalled());
+    const [linha] = (addVarios.mock.calls[0] as unknown as [{ anuncios: number; faturamento: number; obs: string; conta: string }[]])[0];
+    expect(linha!.anuncios).toBe(1000);
+    expect(linha!.faturamento).toBe(1500);
+    expect(lerExtra(linha!.obs).extra).toMatchObject({ contaAds: "kast", ads: 200, cot: 5, vendas: 10 });
+  });
+
+  it("planilha em dólar: converte pela cotação, como antes", async () => {
+    const addVarios = await importar("Day;Amount spent (USD);Purchases conversion value\n2026-11-21;200.00;1500.00", "meta.csv");
+    expect((screen.getByLabelText("Valores de anúncios no arquivo estão em") as HTMLSelectElement).value).toBe("conta");
+    fireEvent.click(screen.getByRole("button", { name: /Importar 1 dia/ }));
+    await waitFor(() => expect(addVarios).toHaveBeenCalled());
+    const [linha] = (addVarios.mock.calls[0] as unknown as [{ anuncios: number; obs: string }[]])[0];
+    expect(linha!.anuncios).toBe(1000);
+    expect(lerExtra(linha!.obs).extra).toMatchObject({ ads: 200, cot: 5 });
+  });
+});

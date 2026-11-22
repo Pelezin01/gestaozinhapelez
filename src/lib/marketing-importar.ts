@@ -126,5 +126,18 @@ export function montarLinhas(tabela: string[][], inicio: number, mapa: MapaMkt, 
   return { linhas, ignoradas, naoAprovadas };
 }
 
+/**
+ * Whether the ad-spend column is in reais: "(BRL)", "R$" or "reais" in the header or the values say so;
+ * "(USD)", "US$" or "dólar" say it is in dollars. Brazilian reports (UTMify, platforms) default to reais.
+ */
+export function anunciosEmReais(tabela: string[][], inicio: number, coluna: number): boolean {
+  if (coluna < 0) return true;
+  const cab = norm(tabela[inicio]?.[coluna] ?? "");
+  const valores = tabela.slice(inicio + 1, inicio + 31).map((l) => l[coluna] ?? "");
+  if (/brl|r\$|reais/.test(cab) || valores.some((v) => /R\$/i.test(v))) return true;
+  if (/usd|us\$|dolar|dollar|eur|€/.test(cab) || valores.some((v) => /US\$|USD|€/i.test(v))) return false;
+  return true;
+}
+
 /** Day+product pairs already registered, so a re-imported file does not count twice. */
 export const chavesExistentes = (itens: { data: string; produto: string }[]) => new Set(itens.map((i) => `${i.data}|${i.produto}`));

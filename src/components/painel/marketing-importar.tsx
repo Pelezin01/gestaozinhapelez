@@ -1,9 +1,9 @@
 import { useContext, useMemo, useState } from "react";
 import { FileUp } from "lucide-react";
 import { brl, cotacaoFmt, dinheiro, hojeLocal, r2 } from "@/lib/formatar";
-import { ehEstrangeira, moedaDe, simboloDe } from "@/lib/account-balances";
+import { ehEstrangeira, MOEDAS, moedaDe, simboloDe } from "@/lib/account-balances";
 import { gravarExtra } from "@/lib/marketing-metricas";
-import { acharCabecalho, CAMPOS, chavesExistentes, detectarMapaMkt, lerPlanilha, montarLinhas, type MapaMkt } from "@/lib/marketing-importar";
+import { acharCabecalho, anunciosEmReais, CAMPOS, chavesExistentes, detectarMapaMkt, lerPlanilha, montarLinhas, type MapaMkt } from "@/lib/marketing-importar";
 import { ContasCtx, MercadoCtx } from "@/components/painel/contextos";
 import { ContaSelect } from "@/components/painel/contexto";
 import { Card } from "@/components/painel/ui";
@@ -29,6 +29,8 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
   const contaAdsPadrao = (contas.find(ehEstrangeira) ?? contas[0])?.id ?? "";
   const [contaAds, setContaAds] = useState(contaAdsPadrao);
   const [cotTxt, setCotTxt] = useState<string | null>(null);
+  // Reports usually show ad spend already in reais even when the ad account pays in dollars.
+  const [arquivoEmReais, setArquivoEmReais] = useState(true);
   const [fora, setFora] = useState<Set<string>>(new Set());
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
@@ -47,7 +49,15 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
   const escolhidas = r.linhas.filter((l) => !fora.has(l.chave));
   const novosProdutos = [...new Set(escolhidas.map((l) => l.produto))].filter((p) => !prods.includes(p));
   const tot = escolhidas.reduce((s, l) => ({ f: s.f + l.faturamento, a: s.a + l.anuncios, o: s.o + l.operacao }), { f: 0, a: 0, o: 0 });
-  const adsReais = (v: number) => (adsEstrangeiro ? r2(v * cot) : v);
+  /** File amount → reais for the P&L. */
+  const adsReais = (v: number) => (adsEstrangeiro && !arquivoEmReais ? r2(v * cot) : v);
+  /** File amount → what left the ad account, in its currency (only for a foreign account). */
+  const adsNaMoeda = (v: number) => (!adsEstrangeiro ? undefined : arquivoEmReais ? (cot > 0 ? r2(v / cot) : undefined) : v);
+  const fmtAds = (v: number) => {
+    if (!adsEstrangeiro) return brl(v);
+    const m = adsNaMoeda(v);
+    return arquivoEmReais ? `${brl(v)}${m !== undefined ? ` (${dinheiro(m, moedaAds)})` : ""}` : `${dinheiro(v, moedaAds)} (${brl(adsReais(v))})`;
+  };
   const lucro = tot.f - adsReais(tot.a) - tot.o;
 
   async function abrir(file: File | undefined) {
@@ -58,7 +68,7 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
       if (t.length < 2) throw new Error("Não encontrei linhas com dados nesse arquivo.");
       const ini = acharCabecalho(t);
       const m = detectarMapaMkt(t[ini] ?? []);
-      setTabela(t); setInicio(ini); setMapa(m); setArquivo(file.name);
+      setTabela(t); setInicio(ini); setMapa(m); setArquivo(file.name); setArquivoEmReais(anunciosEmReais(t, ini, m.anuncios));
       // Rows already registered start unchecked, so importing the same file twice does not double them.
       const linhas = montarLinhas(t, ini, m, { produtoFixo: produtoFixo.trim(), dataFixa }).linhas;
       setFora(new Set(linhas.filter((l) => existentes.has(l.chave)).map((l) => l.chave)));
@@ -80,7 +90,7 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
         data: l.data, produto: l.produto, faturamento: l.faturamento, anuncios, operacao: l.operacao, conta: contaFat,
         obs: gravarExtra(`Importado de ${arquivo}`, {
           contaAds: anuncios > 0 && contaA && contaA !== contaFat ? contaA : undefined,
-          ads: adsEstrangeiro && l.anuncios > 0 ? l.anuncios : undefined,
+          ads: l.anuncios > 0 ? adsNaMoeda(l.anuncios) : undefined,
           cot: adsEstrangeiro && l.anuncios > 0 ? cot : undefined,
           vendas: l.vendas || undefined,
         }),
@@ -119,9 +129,12 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
           {mapa.data < 0 && <label className="text-sm">Data de todas as linhas<input type="date" value={dataFixa} onChange={(e) => setDataFixa(e.target.value)} className={inp2} /></label>}
           <label className="text-sm">Faturamento entra na conta<ContaSelect value={contaFat} onChange={setContaFat} /></label>
           <label className="text-sm">Anúncios pagos pela conta<ContaSelect value={cAds?.id ?? ""} onChange={(v) => { setContaAds(v); setCotTxt(null); }} /></label>
+          {adsEstrangeiro && <label className="text-sm">Valores de anúncios no arquivo estão em<select value={arquivoEmReais ? "BRL" : "conta"} onChange={(e) => setArquivoEmReais(e.target.value === "BRL")} className={inp2}><option value="BRL">Reais (R$)</option><option value="conta">{MOEDAS.find((x) => x.id === moedaAds)?.nome ?? moedaAds} ({simboloDe(moedaAds)})</option></select></label>}
           {adsEstrangeiro && <label className="text-sm">Cotação (R$ por {simboloDe(moedaAds)} 1)<input type="number" min="0.0001" step="any" value={cotTxt ?? (cotSugerida ? String(+cotSugerida.toFixed(4)) : "")} onChange={(e) => setCotTxt(e.target.value)} className={inp2} /></label>}
         </div>
-        {adsEstrangeiro && <p className="text-xs text-muted-foreground">Os gastos com anúncios do arquivo são lidos em {simboloDe(moedaAds)} (moeda da conta {cAds?.nome}) e entram no resultado em reais pela cotação acima.</p>}
+        {adsEstrangeiro && <p className="text-xs text-muted-foreground">{arquivoEmReais
+          ? <>Os gastos do arquivo já estão em reais e entram assim no resultado. Da conta {cAds?.nome} saem os mesmos valores em {simboloDe(moedaAds)}, divididos pela cotação acima.</>
+          : <>Os gastos do arquivo são lidos em {simboloDe(moedaAds)} (moeda da conta {cAds?.nome}) e entram no resultado em reais pela cotação acima.</>}</p>}
 
         {r.linhas.length ? <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -134,7 +147,7 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
                 <td className="whitespace-nowrap">{l.data.split("-").reverse().join("/")}</td>
                 <td>{l.produto}{!prods.includes(l.produto) && <span className="ml-1 rounded-full bg-chart-3/15 px-1.5 text-xs text-chart-3">novo</span>}{dup ? <span className="ml-1 rounded-full bg-accent/15 px-1.5 text-xs text-accent">já lançado</span> : diasComLanc.has(l.data) && <span className="ml-1 rounded-full bg-accent/15 px-1.5 text-xs text-accent" title="Esse dia já tem lançamento de outro produto">dia já tem lançamento</span>}{l.linhas > 1 && <span className="block text-xs text-muted-foreground">{l.linhas} linhas somadas</span>}</td>
                 <td className="text-right">{brl(l.faturamento)}</td>
-                <td className="whitespace-nowrap text-right text-muted-foreground">{adsEstrangeiro ? dinheiro(l.anuncios, moedaAds) : brl(l.anuncios)}</td>
+                <td className="whitespace-nowrap text-right text-muted-foreground">{fmtAds(l.anuncios)}</td>
                 <td className="text-right text-muted-foreground">{brl(l.operacao)}</td>
                 <td className="text-right">{l.vendas || "—"}</td>
                 <td className={`text-right font-semibold ${lu >= 0 ? "text-primary" : "text-destructive"}`}>{brl(lu)}</td>
@@ -147,7 +160,7 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
         {mapa.liquido >= 0 && mapa.faturamento >= 0 && <p className="text-xs text-muted-foreground">A diferença entre o valor da venda e o valor líquido recebido entra como gasto de operação (taxa da plataforma).</p>}
         {r.ignoradas > 0 && <p className="text-xs text-muted-foreground">{r.ignoradas} linha(s) sem data ou sem valores foram ignoradas (totais, títulos, linhas vazias).</p>}
         {novosProdutos.length > 0 && <p className="text-xs text-muted-foreground">Produtos novos que serão cadastrados: {novosProdutos.join(", ")}.</p>}
-        {escolhidas.length > 0 && <p className="text-sm">Vão entrar <b>{escolhidas.length}</b> dia(s): faturamento <b className="text-primary">{brl(tot.f)}</b> · anúncios <b>{adsEstrangeiro ? `${dinheiro(tot.a, moedaAds)} (${brl(adsReais(tot.a))}${cot ? ` a R$ ${cotacaoFmt(cot)}` : ""})` : brl(tot.a)}</b> · operação <b>{brl(tot.o)}</b> · lucro <b className={lucro >= 0 ? "text-primary" : "text-destructive"}>{brl(lucro)}</b></p>}
+        {escolhidas.length > 0 && <p className="text-sm">Vão entrar <b>{escolhidas.length}</b> dia(s): faturamento <b className="text-primary">{brl(tot.f)}</b> · anúncios <b>{fmtAds(tot.a)}{adsEstrangeiro && cot ? ` a R$ ${cotacaoFmt(cot)}` : ""}</b> · operação <b>{brl(tot.o)}</b> · lucro <b className={lucro >= 0 ? "text-primary" : "text-destructive"}>{brl(lucro)}</b></p>}
         {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
         <div className="flex gap-2">
           <button type="button" disabled={!escolhidas.length || salvando} onClick={() => void importar()} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-40">{salvando ? "Importando…" : `Importar ${escolhidas.length} dia(s)`}</button>
