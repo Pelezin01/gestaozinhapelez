@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ContasCtx, MercadoCtx } from "@/components/painel/contextos";
 import { ImportarMetricas } from "@/components/painel/marketing-importar";
 import { anunciosEmReais } from "@/lib/marketing-importar";
@@ -124,5 +124,43 @@ describe("vários relatórios de vendas (contas e plataformas diferentes)", () =
     await waitFor(() => expect(addVarios).toHaveBeenCalled());
     const linhas = (addVarios.mock.calls[0] as unknown as [{ produto: string; faturamento: number; operacao: number; obs: string }[]])[0];
     expect(linhas.map((l) => [l.produto, l.faturamento, l.operacao, lerExtra(l.obs).extra.vendas])).toEqual([["Curso X", 150, 15, 2], ["Ebook Y", 20, 2, 1]]);
+  });
+});
+
+describe("desfazer importação", () => {
+  const base = { faturamento: 100, anuncios: 50, operacao: 0, conta: "nu" };
+  const itens = [
+    { ...base, id: "a1", data: "2026-11-14", produto: "Curso X", obs: "Importado de perfect.xlsx + utmify.xlsx ⟦vendas=1⟧" },
+    { ...base, id: "a2", data: "2026-11-15", produto: "Curso X", obs: "Importado de perfect.xlsx + utmify.xlsx" },
+    { ...base, id: "b1", data: "2026-11-16", produto: "Curso X", obs: "Importado de outro.csv" },
+    { ...base, id: "m1", data: "2026-11-10", produto: "Curso X", obs: "campanha nova" },
+  ];
+  afterEach(() => { vi.restoreAllMocks(); });
+  function montar() {
+    const delVarios = vi.fn(async () => true);
+    render(<MercadoCtx.Provider value={null}><ContasCtx.Provider value={contas}>
+      <ImportarMetricas itens={itens} prods={["Curso X"]} addVarios={vi.fn(async () => true)} addProd={vi.fn(async () => {})} delVarios={delVarios} />
+    </ContasCtx.Provider></MercadoCtx.Provider>);
+    return delVarios;
+  }
+  it("lista cada importação e apaga só os lançamentos dela", async () => {
+    const delVarios = montar();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    expect(screen.getByText("perfect.xlsx + utmify.xlsx")).toBeTruthy();
+    expect(screen.getByText(/2 lançamento\(s\) · 14\/11\/2026 a 15\/11\/2026/)).toBeTruthy();
+    expect(screen.getByText("1 lançamento(s) digitado(s) à mão.")).toBeTruthy();
+    const item = screen.getByText("perfect.xlsx + utmify.xlsx").closest("li")!;
+    fireEvent.click(within(item).getByRole("button", { name: "Desfazer importação" }));
+    await waitFor(() => expect(delVarios).toHaveBeenCalledWith(["a1", "a2"]));
+  });
+  it("excluir tudo pede duas confirmações", async () => {
+    const delVarios = montar();
+    const conf = vi.spyOn(window, "confirm").mockReturnValueOnce(true).mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole("button", { name: "Excluir todos os lançamentos de marketing" }));
+    expect(conf).toHaveBeenCalledTimes(2);
+    expect(delVarios).not.toHaveBeenCalled();
+    conf.mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Excluir todos os lançamentos de marketing" }));
+    await waitFor(() => expect(delVarios).toHaveBeenCalledWith(["a1", "a2", "b1", "m1"]));
   });
 });

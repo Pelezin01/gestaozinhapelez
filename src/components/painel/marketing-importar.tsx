@@ -2,8 +2,8 @@ import { useContext, useMemo, useState } from "react";
 import { FileUp } from "lucide-react";
 import { brl, cotacaoFmt, dinheiro, hojeLocal, r2 } from "@/lib/formatar";
 import { ehEstrangeira, MOEDAS, moedaDe, simboloDe } from "@/lib/account-balances";
-import { gravarExtra } from "@/lib/marketing-metricas";
-import { acharCabecalho, anunciosEmReais, CAMPOS, chavesExistentes, combinarGastos, conferirRelatorios, detectarMapaMkt, gastosPorDia, lerPlanilha, montarLinhas, pareceRelatorioDeVendas, somarLinhas, type MapaMkt, type ModoRateio } from "@/lib/marketing-importar";
+import { gravarExtra, lerExtra } from "@/lib/marketing-metricas";
+import { acharCabecalho, anunciosEmReais, CAMPOS, chavesExistentes, combinarGastos, conferirRelatorios, importacoesFeitas, detectarMapaMkt, gastosPorDia, lerPlanilha, montarLinhas, pareceRelatorioDeVendas, somarLinhas, type MapaMkt, type ModoRateio } from "@/lib/marketing-importar";
 import { ContasCtx, MercadoCtx } from "@/components/painel/contextos";
 import { ContaSelect } from "@/components/painel/contexto";
 import { Card } from "@/components/painel/ui";
@@ -16,10 +16,11 @@ type Props = {
   itens: Mkt[]; prods: string[];
   addVarios: (m: Omit<Mkt, "id">[]) => Promise<boolean>;
   addProd: (nome: string) => Promise<void>;
+  delVarios?: (ids: string[]) => Promise<boolean>;
 };
 
 /** Upload a spreadsheet of metrics, check the columns and the rows, then save them as daily entries. */
-export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
+export function ImportarMetricas({ itens, prods, addVarios, addProd, delVarios }: Props) {
   const contas = useContext(ContasCtx);
   const mercado = useContext(MercadoCtx);
   const [arquivo, setArquivo] = useState("");
@@ -203,6 +204,7 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
           <input type="file" accept=".csv,.txt,.xlsx,.xls" className="sr-only" aria-label="Arquivo de métricas" onChange={(e) => { void abrir(e.target.files?.[0]); e.target.value = ""; }} />
         </label>
         {feito && <p className="mt-2 text-sm text-primary">{feito}</p>}
+        {delVarios && <ImportacoesFeitas itens={itens} delVarios={delVarios} />}
       </> : <div className="space-y-4">
         <p className="text-sm text-muted-foreground"><b className="text-foreground">{arquivo}</b> · {tabela.length - inicio - 1} linha(s). Confira de qual coluna vem cada dado. Lucro, ROAS e custo por venda são calculados pelo painel. <button type="button" onClick={redetectar} className="font-semibold text-primary underline">Detectar colunas de novo</button></p>
         <div className="grid gap-3 md:grid-cols-3">
@@ -307,5 +309,33 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
       </div>}
       {!mapa && erro && <p role="alert" className="mt-2 text-sm text-destructive">{erro}</p>}
     </Card>
+  );
+}
+
+/** Lists the imports already saved, each with an undo button, plus a guarded "delete everything". */
+function ImportacoesFeitas({ itens, delVarios }: { itens: Mkt[]; delVarios: (ids: string[]) => Promise<boolean> }) {
+  const { grupos, manuais } = useMemo(() => importacoesFeitas(itens, (o) => lerExtra(o).texto), [itens]);
+  const [ocupado, setOcupado] = useState(false);
+  const dt = (d: string) => d.split("-").reverse().join("/");
+  async function apagar(ids: string[], pergunta: string) {
+    if (!confirm(pergunta)) return;
+    setOcupado(true); await delVarios(ids); setOcupado(false);
+  }
+  if (!itens.length) return null;
+  return (
+    <div className="mt-4 space-y-2">
+      <p className="text-sm font-semibold">Importações feitas</p>
+      {grupos.length ? <ul className="divide-y divide-border rounded-lg border border-border text-sm">
+        {grupos.map((g) => <li key={g.origem} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+          <span className="min-w-0"><span className="block truncate font-medium" title={g.origem}>{g.origem}</span>
+            <span className="text-xs text-muted-foreground">{g.ids.length} lançamento(s) · {dt(g.de)} a {dt(g.ate)} · faturamento {brl(g.faturamento)} · anúncios {brl(g.anuncios)}</span></span>
+          <button type="button" disabled={ocupado} onClick={() => void apagar(g.ids, `Desfazer esta importação? Os ${g.ids.length} lançamento(s) vindos de "${g.origem}" serão excluídos (vão para a lixeira). Lançamentos digitados à mão não são afetados.`)} className="rounded-lg border border-destructive/40 px-3 py-1 text-xs font-semibold text-destructive hover:bg-destructive/10 disabled:opacity-40">Desfazer importação</button>
+        </li>)}
+      </ul> : <p className="text-xs text-muted-foreground">Nenhuma importação de arquivo salva.</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span>{manuais} lançamento(s) digitado(s) à mão.</span>
+        <button type="button" disabled={ocupado} onClick={() => { if (confirm(`Excluir TODOS os ${itens.length} lançamentos de marketing (importados e digitados à mão)?`)) void apagar(itens.map((i) => i.id), "Tem certeza? Essa ação apaga a aba Marketing digital inteira (os itens vão para a lixeira por 30 dias)."); }} className="font-semibold text-destructive underline disabled:opacity-40">Excluir todos os lançamentos de marketing</button>
+      </div>
+    </div>
   );
 }

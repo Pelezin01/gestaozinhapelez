@@ -139,6 +139,24 @@ export function anunciosEmReais(tabela: string[][], inicio: number, coluna: numb
   return true;
 }
 
+/**
+ * Imports already saved, grouped by their "Importado de …" note, so a wrong import can be undone at once.
+ * Entries typed by hand have no such note and are counted apart.
+ */
+export function importacoesFeitas<M extends { id: string; data: string; faturamento: number; anuncios: number; obs: string }>(itens: M[], textoDe: (obs: string) => string) {
+  const g = new Map<string, { origem: string; ids: string[]; de: string; ate: string; faturamento: number; anuncios: number }>();
+  let manuais = 0;
+  for (const i of itens) {
+    const t = textoDe(i.obs).trim();
+    if (!t.startsWith("Importado de ")) { manuais++; continue; }
+    const x = g.get(t) ?? { origem: t.slice("Importado de ".length), ids: [], de: i.data, ate: i.data, faturamento: 0, anuncios: 0 };
+    x.ids.push(i.id); x.faturamento += i.faturamento; x.anuncios += i.anuncios;
+    if (i.data < x.de) x.de = i.data; if (i.data > x.ate) x.ate = i.data;
+    g.set(t, x);
+  }
+  return { grupos: [...g.values()].sort((a, b) => b.ate.localeCompare(a.ate)), manuais };
+}
+
 /** Day+product pairs already registered, so a re-imported file does not count twice. */
 export const chavesExistentes = (itens: { data: string; produto: string }[]) => new Set(itens.map((i) => `${i.data}|${i.produto}`));
 

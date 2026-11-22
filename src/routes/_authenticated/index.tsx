@@ -143,6 +143,19 @@ function Dashboard() {
       avisar("sucesso", "Métricas importadas", `${ms.length} dia(s) de marketing`);
       return true;
     },
+    delVarios: async (ids: string[]) => {
+      if (!ids.length) return true;
+      // Deletes in chunks (long id lists do not fit in one request URL).
+      for (let i = 0; i < ids.length; i += 100) {
+        const parte = ids.slice(i, i + 100);
+        const { error } = await supabase.from("mkt_lancamentos").delete().in("id", parte);
+        if (error) { setMktErro("Não foi possível excluir todos os lançamentos. Recarregue a página e confira."); return false; }
+        const fora = new Set(parte);
+        setMkt((s) => s.filter((x) => !fora.has(x.id)));
+      }
+      avisar("info", "Lançamentos de marketing excluídos", `${ids.length} lançamento(s) foram para a lixeira`);
+      return true;
+    },
     delLanc: async (id: string) => {
       const { error } = await supabase.from("mkt_lancamentos").delete().eq("id", id);
       if (error) { setMktErro("Não foi possível excluir."); return; }
