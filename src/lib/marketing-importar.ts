@@ -1,0 +1,130 @@
+/**
+ * Imports marketing metrics from a spreadsheet (CSV or Excel), e.g. an Ads Manager export or the
+ * user's own sheet. Columns are guessed from the header and can be changed before importing; rows of
+ * the same day and product are summed (exports often have one row per campaign or ad). Profit/ROAS
+ * columns are ignored: the panel always computes them from revenue, ads and operation.
+ */
+import { dataBR, decodificar, lerCSV, valorBR } from "@/lib/conciliacao";
+
+export type CampoMkt = "data" | "produto" | "faturamento" | "anuncios" | "operacao" | "vendas" | "status" | "liquido";
+/** Column index per field; -1 = the file does not have it. */
+export type MapaMkt = Record<CampoMkt, number>;
+export type LinhaImport = { chave: string; data: string; produto: string; faturamento: number; anuncios: number; operacao: number; vendas: number; linhas: number };
+
+export const CAMPOS: { id: CampoMkt; nome: string }[] = [
+  { id: "data", nome: "Data" },
+  { id: "produto", nome: "Produto / campanha" },
+  { id: "faturamento", nome: "Faturamento (valor em vendas)" },
+  { id: "anuncios", nome: "Gasto com anúncios" },
+  { id: "operacao", nome: "Gasto de operação" },
+  { id: "vendas", nome: "Vendas (quantidade)" },
+  { id: "status", nome: "Status da venda (só aprovadas contam)" },
+  { id: "liquido", nome: "Valor líquido recebido (a diferença vira taxa)" },
+];
+
+/** Payment statuses that mean the money came in. */
+export const APROVADO = /aprovad|approved|^pag[oa]|paid|complet|concluid|confirmad|autorizad/;
+
+// "ValorComissãoCoProdutor" → "valor comissão co produtor": platform exports glue words together.
+const norm = (s: string) => s.replace(/([a-zà-ÿ])([A-ZÀ-Ý])/g, "$1 $2").replace(/_+/g, " ").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
+
+// Tried in this order, each column used once: revenue before "vendas", so "Valor em vendas" is revenue.
+const PADROES: [CampoMkt, RegExp][] = [
+  ["data", /^data (de )?aprovacao|^approved (at|date)/],
+  ["data", /^(data|dia|date|day)\b|inicio dos relatorios|reporting starts/],
+  ["produto", /produto|product/],
+  ["produto", /campanha|campaign/],
+  ["faturamento", /faturamento|receita|revenue|valor (de |em )?(conversao|venda|compra)|valor das? (vendas|compras)|purchases? (conversion )?value|conversion value|vendas? \(r\$|valor vendido/],
+  ["anuncios", /valor usado|amount spent|gasto|investimento|investido|spend|anuncio|\bads?\b|trafego/],
+  ["operacao", /operacao|operacional|^taxas?\b|^despesas?\b|operation/],
+  ["vendas", /^(n(o|º|°)? de )?(vendas|compras|pedidos|resultados|purchases|results|conversoes|conversions|qtd|quantidade)$/],
+  ["status", /^(status|situacao)( d[ao] (venda|transacao|compra|pagamento|pedido))?$/],
+  ["liquido", /^valor (da )?comissao$|liquido|^net\b|valor recebido|^comissao$|you receive/],
+];
+const IGNORAR = /lucro|profit|roas|margem|\bpor\b|per |cpa|cpc|cpm|ctr|custo por|cost per|retorno/;
+
+export function detectarMapaMkt(cabecalho: string[]): MapaMkt {
+  const cab = cabecalho.map(norm);
+  const mapa: MapaMkt = { data: -1, produto: -1, faturamento: -1, anuncios: -1, operacao: -1, vendas: -1, status: -1, liquido: -1 };
+  const usados = new Set<number>();
+  for (const [campo, re] of PADROES) {
+    if (mapa[campo] >= 0) continue;
+    const i = cab.findIndex((c, k) => !usados.has(k) && re.test(c) && !(campo !== "data" && campo !== "produto" && campo !== "status" && IGNORAR.test(c)) && !(campo === "liquido" && /co ?produtor|afiliado/.test(c)));
+    if (i >= 0) { mapa[campo] = i; usados.add(i); }
+  }
+  return mapa;
+}
+
+/** Excel cell → text the CSV helpers understand (dates as yyyy-mm-dd, numbers as plain digits). */
+function celulaTexto(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  if (typeof v === "number") return String(v);
+  if (typeof v === "object") {
+    const o = v as { result?: unknown; text?: unknown; richText?: { text: string }[] };
+    if (o.result !== undefined) return celulaTexto(o.result);
+    if (Array.isArray(o.richText)) return o.richText.map((r) => r.text).join("");
+    if (typeof o.text === "string") return o.text;
+  }
+  return String(v);
+}
+
+/** Reads the first sheet of an .xlsx, or a .csv/.txt, into rows of text (header first). */
+export async function lerPlanilha(nome: string, buf: ArrayBuffer): Promise<string[][]> {
+  if (/\.xlsx$/i.test(nome)) {
+    const { default: ExcelJS } = await import("exceljs");
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf);
+    const ws = wb.worksheets[0];
+    if (!ws) return [];
+    const linhas: string[][] = [];
+    ws.eachRow({ includeEmpty: false }, (row) => {
+      const vals = row.values as unknown[]; // 1-based
+      linhas.push(Array.from({ length: Math.max(0, vals.length - 1) }, (_, i) => celulaTexto(vals[i + 1]).trim()));
+    });
+    return linhas.filter((l) => l.some((c) => c));
+  }
+  if (/\.xls$/i.test(nome)) throw new Error("Arquivo .xls antigo: salve como .xlsx ou .csv e tente de novo.");
+  return lerCSV(decodificar(buf));
+}
+
+/** The header is the first row with at least two filled cells (exports sometimes start with a title). */
+export function acharCabecalho(tabela: string[][]): number {
+  const i = tabela.findIndex((l) => l.filter((c) => c.trim()).length >= 2);
+  return Math.max(0, i);
+}
+
+const num = (txt: string | undefined) => { const v = valorBR(txt ?? ""); return Number.isFinite(v) ? Math.abs(v) : 0; };
+
+/**
+ * Turns the rows into one entry per day and product. `produtoFixo` is used when the file has no product
+ * column; `dataFixa` when it has no date column. Rows without a readable date (totals, notes) are skipped.
+ * Sales-list files (one row per sale): with a status column only approved rows count, and without a
+ * sales-count column each row is one sale. With a net-received column, gross − net is the platform fee
+ * and goes to "operação", so profit uses what really reached the account.
+ */
+export function montarLinhas(tabela: string[][], inicio: number, mapa: MapaMkt, op: { produtoFixo: string; dataFixa: string }) {
+  const grupos = new Map<string, LinhaImport>();
+  let ignoradas = 0, naoAprovadas = 0;
+  const porLinha = mapa.vendas < 0 && mapa.status >= 0;
+  for (const l of tabela.slice(inicio + 1)) {
+    if (mapa.status >= 0 && !APROVADO.test(norm(l[mapa.status] ?? ""))) { if (l.some((c) => c.trim())) naoAprovadas++; continue; }
+    const data = mapa.data >= 0 ? dataBR(l[mapa.data] ?? "") : op.dataFixa;
+    const produto = (mapa.produto >= 0 ? (l[mapa.produto] ?? "").trim() : "") || op.produtoFixo;
+    const faturamento = mapa.faturamento >= 0 ? num(l[mapa.faturamento]) : 0;
+    const taxa = mapa.liquido >= 0 && faturamento > 0 ? Math.max(0, faturamento - num(l[mapa.liquido])) : 0;
+    const v = { faturamento, anuncios: mapa.anuncios >= 0 ? num(l[mapa.anuncios]) : 0, operacao: (mapa.operacao >= 0 ? num(l[mapa.operacao]) : 0) + taxa, vendas: porLinha ? 1 : mapa.vendas >= 0 ? num(l[mapa.vendas]) : 0 };
+    if (!data || !produto || !(v.faturamento || v.anuncios || v.operacao || v.vendas)) { ignoradas++; continue; }
+    const chave = `${data}|${produto}`;
+    const g = grupos.get(chave) ?? { chave, data, produto, faturamento: 0, anuncios: 0, operacao: 0, vendas: 0, linhas: 0 };
+    g.faturamento += v.faturamento; g.anuncios += v.anuncios; g.operacao += v.operacao; g.vendas += v.vendas; g.linhas++;
+    grupos.set(chave, g);
+  }
+  const r = (n: number) => Math.round(n * 100) / 100;
+  const linhas = [...grupos.values()].map((g) => ({ ...g, faturamento: r(g.faturamento), anuncios: r(g.anuncios), operacao: r(g.operacao), vendas: Math.round(g.vendas) }))
+    .sort((a, b) => a.data.localeCompare(b.data) || a.produto.localeCompare(b.produto));
+  return { linhas, ignoradas, naoAprovadas };
+}
+
+/** Day+product pairs already registered, so a re-imported file does not count twice. */
+export const chavesExistentes = (itens: { data: string; produto: string }[]) => new Set(itens.map((i) => `${i.data}|${i.produto}`));

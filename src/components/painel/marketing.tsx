@@ -10,8 +10,9 @@ import { ContasCtx, MercadoCtx } from "@/components/painel/contextos";
 import { ContaSelect } from "@/components/painel/contexto";
 import { Card, Kpi } from "@/components/painel/ui";
 import { inp2, type Mkt } from "@/components/painel/tipos";
+import { ImportarMetricas } from "@/components/painel/marketing-importar";
 
-export type MktAcoes = { addLanc: (m: Omit<Mkt, "id">) => Promise<void>; delLanc: (id: string) => Promise<void>; addProd: (n: string) => Promise<void>; delProd: (n: string) => Promise<void> };
+export type MktAcoes = { addLanc: (m: Omit<Mkt, "id">) => Promise<void>; addVarios: (m: Omit<Mkt, "id">[]) => Promise<boolean>; delLanc: (id: string) => Promise<void>; addProd: (n: string) => Promise<void>; delProd: (n: string) => Promise<void> };
 export function MarketingTab({ itens, prods, acoes, metas, setMetas }: { itens: Mkt[]; prods: string[]; acoes: MktAcoes; metas: MetasMkt; setMetas: React.Dispatch<React.SetStateAction<MetasMkt>> }) {
   const hoje = hojeLocal();
   const contas = useContext(ContasCtx);
@@ -119,6 +120,7 @@ export function MarketingTab({ itens, prods, acoes, metas, setMetas }: { itens: 
           <p className="mt-2 text-xs text-muted-foreground">Os totais entram no Painel: faturamento como receita de "Marketing Digital" e os gastos como despesas. Anúncios em outra moeda saem dessa conta na moeda dela e entram no resultado em reais.</p>
         </Card>
       </div>
+      <ImportarMetricas itens={itens} prods={prods} addVarios={acoes.addVarios} addProd={acoes.addProd} />
       <Card title="Resultado por produto no mês">
         <div className="overflow-x-auto"><table className="w-full text-sm">
           <thead className="text-left text-muted-foreground"><tr className="border-b border-border"><th className="py-2">Produto</th><th className="text-right">Faturamento</th><th className="text-right">Anúncios</th><th className="text-right">Operação</th><th className="text-right">Lucro/Prejuízo</th><th className="text-right">Vendas</th><th className="text-right">Custo/venda</th><th className="text-right">ROAS</th><th className="text-right">Meta ROAS</th></tr></thead>

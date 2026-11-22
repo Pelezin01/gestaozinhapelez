@@ -135,6 +135,14 @@ function Dashboard() {
       if (error) { setMktErro("Não foi possível salvar o lançamento."); return; }
       setMkt((s) => [{ ...m, id: data.id }, ...s]);
     },
+    addVarios: async (ms: Omit<Mkt, "id">[]) => {
+      if (!ms.length) return true;
+      const { data, error } = await supabase.from("mkt_lancamentos").insert(ms).select("id");
+      if (error || !data || data.length !== ms.length) { setMktErro("Não foi possível importar as métricas."); return false; }
+      setMkt((s) => [...ms.map((m, i) => ({ ...m, id: data[i]!.id })), ...s]);
+      avisar("sucesso", "Métricas importadas", `${ms.length} dia(s) de marketing`);
+      return true;
+    },
     delLanc: async (id: string) => {
       const { error } = await supabase.from("mkt_lancamentos").delete().eq("id", id);
       if (error) { setMktErro("Não foi possível excluir."); return; }

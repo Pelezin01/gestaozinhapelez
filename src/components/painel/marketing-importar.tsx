@@ -1,0 +1,160 @@
+import { useContext, useMemo, useState } from "react";
+import { FileUp } from "lucide-react";
+import { brl, cotacaoFmt, dinheiro, hojeLocal, r2 } from "@/lib/formatar";
+import { ehEstrangeira, moedaDe, simboloDe } from "@/lib/account-balances";
+import { gravarExtra } from "@/lib/marketing-metricas";
+import { acharCabecalho, CAMPOS, chavesExistentes, detectarMapaMkt, lerPlanilha, montarLinhas, type MapaMkt } from "@/lib/marketing-importar";
+import { ContasCtx, MercadoCtx } from "@/components/painel/contextos";
+import { ContaSelect } from "@/components/painel/contexto";
+import { Card } from "@/components/painel/ui";
+import { inp2, type Mkt } from "@/components/painel/tipos";
+
+type Props = {
+  itens: Mkt[]; prods: string[];
+  addVarios: (m: Omit<Mkt, "id">[]) => Promise<boolean>;
+  addProd: (nome: string) => Promise<void>;
+};
+
+/** Upload a spreadsheet of metrics, check the columns and the rows, then save them as daily entries. */
+export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
+  const contas = useContext(ContasCtx);
+  const mercado = useContext(MercadoCtx);
+  const [arquivo, setArquivo] = useState("");
+  const [tabela, setTabela] = useState<string[][]>([]);
+  const [inicio, setInicio] = useState(0);
+  const [mapa, setMapa] = useState<MapaMkt | null>(null);
+  const [produtoFixo, setProdutoFixo] = useState(prods[0] ?? "");
+  const [dataFixa, setDataFixa] = useState(hojeLocal());
+  const [contaFat, setContaFat] = useState(contas[0]?.id ?? "");
+  const contaAdsPadrao = (contas.find(ehEstrangeira) ?? contas[0])?.id ?? "";
+  const [contaAds, setContaAds] = useState(contaAdsPadrao);
+  const [cotTxt, setCotTxt] = useState<string | null>(null);
+  const [fora, setFora] = useState<Set<string>>(new Set());
+  const [erro, setErro] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const [feito, setFeito] = useState("");
+
+  const cAds = contas.find((c) => c.id === contaAds) ?? contas.find((c) => c.id === contaAdsPadrao);
+  const adsEstrangeiro = ehEstrangeira(cAds);
+  const moedaAds = moedaDe(cAds);
+  const cotSugerida = cAds?.cotacao ?? mercado?.moedas[moedaAds]?.valor;
+  const cot = Number(cotTxt ?? (cotSugerida ? String(+cotSugerida.toFixed(4)) : "")) || 0;
+  const cabecalho = tabela[inicio] ?? [];
+  const existentes = useMemo(() => chavesExistentes(itens), [itens]);
+  // Days that already have marketing entries for another product (e.g. the same sales from another report).
+  const diasComLanc = useMemo(() => new Set(itens.map((i) => i.data)), [itens]);
+  const r = useMemo(() => (mapa ? montarLinhas(tabela, inicio, mapa, { produtoFixo: produtoFixo.trim(), dataFixa }) : { linhas: [], ignoradas: 0, naoAprovadas: 0 }), [tabela, inicio, mapa, produtoFixo, dataFixa]);
+  const escolhidas = r.linhas.filter((l) => !fora.has(l.chave));
+  const novosProdutos = [...new Set(escolhidas.map((l) => l.produto))].filter((p) => !prods.includes(p));
+  const tot = escolhidas.reduce((s, l) => ({ f: s.f + l.faturamento, a: s.a + l.anuncios, o: s.o + l.operacao }), { f: 0, a: 0, o: 0 });
+  const adsReais = (v: number) => (adsEstrangeiro ? r2(v * cot) : v);
+  const lucro = tot.f - adsReais(tot.a) - tot.o;
+
+  async function abrir(file: File | undefined) {
+    setErro(""); setFeito("");
+    if (!file) return;
+    try {
+      const t = await lerPlanilha(file.name, await file.arrayBuffer());
+      if (t.length < 2) throw new Error("Não encontrei linhas com dados nesse arquivo.");
+      const ini = acharCabecalho(t);
+      const m = detectarMapaMkt(t[ini] ?? []);
+      setTabela(t); setInicio(ini); setMapa(m); setArquivo(file.name);
+      // Rows already registered start unchecked, so importing the same file twice does not double them.
+      const linhas = montarLinhas(t, ini, m, { produtoFixo: produtoFixo.trim(), dataFixa }).linhas;
+      setFora(new Set(linhas.filter((l) => existentes.has(l.chave)).map((l) => l.chave)));
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível ler o arquivo."); setTabela([]); setMapa(null);
+    }
+  }
+  function cancelar() { setTabela([]); setMapa(null); setArquivo(""); setFora(new Set()); }
+
+  async function importar() {
+    if (!escolhidas.length) return;
+    if (adsEstrangeiro && tot.a > 0 && !(cot > 0)) return setErro("Informe a cotação usada nos anúncios.");
+    setSalvando(true); setErro("");
+    for (const p of novosProdutos) await addProd(p);
+    const contaA = cAds?.id ?? "";
+    const linhas = escolhidas.map((l): Omit<Mkt, "id"> => {
+      const anuncios = adsReais(l.anuncios);
+      return {
+        data: l.data, produto: l.produto, faturamento: l.faturamento, anuncios, operacao: l.operacao, conta: contaFat,
+        obs: gravarExtra(`Importado de ${arquivo}`, {
+          contaAds: anuncios > 0 && contaA && contaA !== contaFat ? contaA : undefined,
+          ads: adsEstrangeiro && l.anuncios > 0 ? l.anuncios : undefined,
+          cot: adsEstrangeiro && l.anuncios > 0 ? cot : undefined,
+          vendas: l.vendas || undefined,
+        }),
+      };
+    });
+    const ok = await addVarios(linhas);
+    setSalvando(false);
+    if (ok) { setFeito(`${linhas.length} dia(s) importado(s) de ${arquivo}.`); cancelar(); }
+  }
+
+  const alternar = (k: string) => setFora((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const colSelect = (campo: keyof MapaMkt) => (
+    <select aria-label={`Coluna de ${CAMPOS.find((c) => c.id === campo)?.nome}`} value={mapa?.[campo] ?? -1} onChange={(e) => setMapa((m) => (m ? { ...m, [campo]: Number(e.target.value) } : m))} className={inp2}>
+      <option value={-1}>— não tem no arquivo —</option>
+      {cabecalho.map((c, i) => <option key={i} value={i}>{c || `Coluna ${i + 1}`}</option>)}
+    </select>
+  );
+
+  return (
+    <Card title="Importar métricas de um arquivo">
+      {!mapa ? <>
+        <label className="flex cursor-pointer flex-col items-center gap-2 rounded-lg border border-dashed border-input p-6 text-center text-sm hover:bg-muted/40">
+          <FileUp size={22} className="text-primary" />
+          <span className="font-semibold">Escolher planilha (.csv ou .xlsx)</span>
+          <span className="text-xs text-muted-foreground">Relatório exportado do gerenciador de anúncios ou sua própria planilha. Você confere as colunas antes de importar.</span>
+          <input type="file" accept=".csv,.txt,.xlsx,.xls" className="sr-only" aria-label="Arquivo de métricas" onChange={(e) => { void abrir(e.target.files?.[0]); e.target.value = ""; }} />
+        </label>
+        {feito && <p className="mt-2 text-sm text-primary">{feito}</p>}
+      </> : <div className="space-y-4">
+        <p className="text-sm text-muted-foreground"><b className="text-foreground">{arquivo}</b> · {tabela.length - inicio - 1} linha(s). Confira de qual coluna vem cada dado. Lucro, ROAS e custo por venda são calculados pelo painel.</p>
+        <div className="grid gap-3 md:grid-cols-3">
+          {CAMPOS.map((c) => <label key={c.id} className="text-sm">{c.nome}{colSelect(c.id)}</label>)}
+          {mapa.produto < 0 && <label className="text-sm">Produto de todas as linhas
+            <input list="mkt-imp-prods" value={produtoFixo} onChange={(e) => setProdutoFixo(e.target.value)} required className={inp2} />
+            <datalist id="mkt-imp-prods">{prods.map((p) => <option key={p} value={p} />)}</datalist></label>}
+          {mapa.data < 0 && <label className="text-sm">Data de todas as linhas<input type="date" value={dataFixa} onChange={(e) => setDataFixa(e.target.value)} className={inp2} /></label>}
+          <label className="text-sm">Faturamento entra na conta<ContaSelect value={contaFat} onChange={setContaFat} /></label>
+          <label className="text-sm">Anúncios pagos pela conta<ContaSelect value={cAds?.id ?? ""} onChange={(v) => { setContaAds(v); setCotTxt(null); }} /></label>
+          {adsEstrangeiro && <label className="text-sm">Cotação (R$ por {simboloDe(moedaAds)} 1)<input type="number" min="0.0001" step="any" value={cotTxt ?? (cotSugerida ? String(+cotSugerida.toFixed(4)) : "")} onChange={(e) => setCotTxt(e.target.value)} className={inp2} /></label>}
+        </div>
+        {adsEstrangeiro && <p className="text-xs text-muted-foreground">Os gastos com anúncios do arquivo são lidos em {simboloDe(moedaAds)} (moeda da conta {cAds?.nome}) e entram no resultado em reais pela cotação acima.</p>}
+
+        {r.linhas.length ? <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-muted-foreground"><tr className="border-b border-border"><th className="py-2"><span className="sr-only">Importar</span></th><th>Data</th><th>Produto</th><th className="text-right">Faturamento</th><th className="text-right">Anúncios</th><th className="text-right">Operação</th><th className="text-right">Vendas</th><th className="text-right">Lucro</th></tr></thead>
+            <tbody>{r.linhas.map((l) => {
+              const dup = existentes.has(l.chave), on = !fora.has(l.chave);
+              const lu = l.faturamento - adsReais(l.anuncios) - l.operacao;
+              return <tr key={l.chave} className={`border-b border-border/50 ${on ? "" : "opacity-50"}`}>
+                <td className="py-2 pr-2"><input type="checkbox" checked={on} onChange={() => alternar(l.chave)} aria-label={`Importar ${l.produto} de ${l.data}`} /></td>
+                <td className="whitespace-nowrap">{l.data.split("-").reverse().join("/")}</td>
+                <td>{l.produto}{!prods.includes(l.produto) && <span className="ml-1 rounded-full bg-chart-3/15 px-1.5 text-xs text-chart-3">novo</span>}{dup ? <span className="ml-1 rounded-full bg-accent/15 px-1.5 text-xs text-accent">já lançado</span> : diasComLanc.has(l.data) && <span className="ml-1 rounded-full bg-accent/15 px-1.5 text-xs text-accent" title="Esse dia já tem lançamento de outro produto">dia já tem lançamento</span>}{l.linhas > 1 && <span className="block text-xs text-muted-foreground">{l.linhas} linhas somadas</span>}</td>
+                <td className="text-right">{brl(l.faturamento)}</td>
+                <td className="whitespace-nowrap text-right text-muted-foreground">{adsEstrangeiro ? dinheiro(l.anuncios, moedaAds) : brl(l.anuncios)}</td>
+                <td className="text-right text-muted-foreground">{brl(l.operacao)}</td>
+                <td className="text-right">{l.vendas || "—"}</td>
+                <td className={`text-right font-semibold ${lu >= 0 ? "text-primary" : "text-destructive"}`}>{brl(lu)}</td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </div> : <p className="text-sm text-destructive">Nenhuma linha com data e valores. Confira as colunas acima{mapa.produto < 0 ? " e o produto" : ""}.</p>}
+        {escolhidas.some((l) => !existentes.has(l.chave) && diasComLanc.has(l.data)) && <p className="rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-xs text-accent">Alguns dias já têm lançamentos de marketing com outro produto. Se forem as mesmas vendas vindas de outro relatório (ex.: plataforma de vendas e UTMify), o faturamento vai contar duas vezes: desmarque esses dias.</p>}
+        {r.naoAprovadas > 0 && <p className="text-xs text-muted-foreground">{r.naoAprovadas} venda(s) não aprovada(s) ficaram de fora (aguardando pagamento, recusada, reembolsada…).</p>}
+        {mapa.liquido >= 0 && mapa.faturamento >= 0 && <p className="text-xs text-muted-foreground">A diferença entre o valor da venda e o valor líquido recebido entra como gasto de operação (taxa da plataforma).</p>}
+        {r.ignoradas > 0 && <p className="text-xs text-muted-foreground">{r.ignoradas} linha(s) sem data ou sem valores foram ignoradas (totais, títulos, linhas vazias).</p>}
+        {novosProdutos.length > 0 && <p className="text-xs text-muted-foreground">Produtos novos que serão cadastrados: {novosProdutos.join(", ")}.</p>}
+        {escolhidas.length > 0 && <p className="text-sm">Vão entrar <b>{escolhidas.length}</b> dia(s): faturamento <b className="text-primary">{brl(tot.f)}</b> · anúncios <b>{adsEstrangeiro ? `${dinheiro(tot.a, moedaAds)} (${brl(adsReais(tot.a))}${cot ? ` a R$ ${cotacaoFmt(cot)}` : ""})` : brl(tot.a)}</b> · operação <b>{brl(tot.o)}</b> · lucro <b className={lucro >= 0 ? "text-primary" : "text-destructive"}>{brl(lucro)}</b></p>}
+        {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
+        <div className="flex gap-2">
+          <button type="button" disabled={!escolhidas.length || salvando} onClick={() => void importar()} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-40">{salvando ? "Importando…" : `Importar ${escolhidas.length} dia(s)`}</button>
+          <button type="button" onClick={cancelar} className="rounded-lg px-4 py-2 text-sm font-semibold text-muted-foreground hover:bg-muted">Cancelar</button>
+        </div>
+      </div>}
+      {!mapa && erro && <p role="alert" className="mt-2 text-sm text-destructive">{erro}</p>}
+    </Card>
+  );
+}
