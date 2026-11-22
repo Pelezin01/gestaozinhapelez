@@ -36,7 +36,8 @@ export function SaudeTab({ resumo, vendas, despesas, receber, emprestimosARecebe
   // Cash analysis is in reais: foreign-account movements use their value in reais.
   const movs: Movimento[] = useMemo(() => resumo.flatMap((r) => r.movimentos.map((m) => ({ ...m, valor: emReais(m) }))), [resumo]);
   const inicialTotal = resumo.reduce((s, r) => s + r.conta.inicial * cotacaoOuUm(r.conta), 0);
-  const caixa = resumo.reduce((s, r) => s + r.saldo, 0);
+  // In reais: a dollar account counts by its rate (same as the Painel "Saldo total"), never as if it were reais.
+  const caixa = resumo.reduce((s, r) => s + r.saldoBRL, 0);
 
   // 1. Cash
   const saidaDia = saidaMediaDiaria(movs, hoje, 90);

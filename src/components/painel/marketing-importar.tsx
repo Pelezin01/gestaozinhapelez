@@ -3,11 +3,12 @@ import { FileUp } from "lucide-react";
 import { brl, cotacaoFmt, dinheiro, hojeLocal, r2 } from "@/lib/formatar";
 import { ehEstrangeira, MOEDAS, moedaDe, simboloDe } from "@/lib/account-balances";
 import { gravarExtra, lerExtra } from "@/lib/marketing-metricas";
-import { acharCabecalho, anunciosEmReais, CAMPOS, chavesExistentes, combinarGastos, conferirRelatorios, importacoesFeitas, detectarMapaMkt, gastosPorDia, lerPlanilha, montarLinhas, pareceRelatorioDeVendas, somarLinhas, type MapaMkt, type ModoRateio } from "@/lib/marketing-importar";
+import { acharCabecalho, anunciosEmReais, CAMPOS, chavesExistentes, combinarGastos, conferirRelatorios, importacoesFeitas, detectarMapaMkt, APELIDOS_KEY, carregarApelidos, limparNomeProduto, renomearLinhas, gastosPorDia, lerPlanilha, montarLinhas, pareceRelatorioDeVendas, somarLinhas, type MapaMkt, type ModoRateio } from "@/lib/marketing-importar";
 import { ContasCtx, MercadoCtx } from "@/components/painel/contextos";
 import { ContaSelect } from "@/components/painel/contexto";
 import { Card } from "@/components/painel/ui";
 import { inp2, type Mkt } from "@/components/painel/tipos";
+import { usePersistente } from "@/hooks/usePersistente";
 
 /** An extra sales report (another account or platform) with its own columns. */
 type Fonte = { id: string; arquivo: string; tabela: string[][]; inicio: number; mapa: MapaMkt };
@@ -39,6 +40,10 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd, delVarios }
   // Reports usually show ad spend already in reais even when the ad account pays in dollars.
   const [arquivoEmReais, setArquivoEmReais] = useState(true);
   const [fora, setFora] = useState<Set<string>>(new Set());
+  // Final product name per name found in the files: typed now, else remembered, else the cleaned name.
+  const [apelidos, setApelidos] = usePersistente(APELIDOS_KEY, carregarApelidos, {});
+  const [nomesTxt, setNomesTxt] = useState<Record<string, string>>({});
+  const nomeFinal = (original: string) => (nomesTxt[original] ?? apelidos[original] ?? limparNomeProduto(original)).trim() || original;
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
   const [feito, setFeito] = useState("");
@@ -71,20 +76,30 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd, delVarios }
       porFonte: partes.slice(1).map((x) => x.linhas.length),
     };
   }, [tabela, inicio, mapa, extras, produtoFixo, dataFixa]);
-  const gastos = useMemo(() => (mapa2 ? gastosPorDia(tabela2, inicio2, mapa2) : null), [tabela2, inicio2, mapa2]);
-  // Main product = the one that sold the most in the sales report (order bumps ride on it).
-  const produtosVendas = useMemo(() => {
+  // Names found in the sales files, most sold first, and the sales lines with their final names.
+  const originais = useMemo(() => {
     const m = new Map<string, number>();
     for (const l of r.linhas) m.set(l.produto, (m.get(l.produto) ?? 0) + l.faturamento);
     return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([p]) => p);
   }, [r.linhas]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const vendasRen = useMemo(() => renomearLinhas(r.linhas, nomeFinal), [r.linhas, nomesTxt, apelidos]);
+  const gastos = useMemo(() => (mapa2 ? gastosPorDia(tabela2, inicio2, mapa2) : null), [tabela2, inicio2, mapa2]);
+  // Main product = the one that sold the most in the sales report (order bumps ride on it).
+  const produtosVendas = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const l of vendasRen) m.set(l.produto, (m.get(l.produto) ?? 0) + l.faturamento);
+    return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([p]) => p);
+  }, [vendasRen]);
   const principal = (principalTxt ?? produtosVendas[0] ?? produtoFixo) || "Anúncios";
-  const linhasFinais = useMemo(() => (gastos ? combinarGastos(r.linhas, gastos, { modo, principal }) : r.linhas), [gastos, r.linhas, modo, principal]);
-  const conferencia = useMemo(() => (gastos ? conferirRelatorios(r.linhas, gastos) : []), [gastos, r.linhas]);
+  const linhasFinais = useMemo(() => (gastos ? combinarGastos(vendasRen, gastos, { modo, principal }) : vendasRen), [gastos, vendasRen, modo, principal]);
+  const conferencia = useMemo(() => (gastos ? conferirRelatorios(vendasRen, gastos) : []), [gastos, vendasRen]);
   // Days the ad report shows revenue for but the sales report does not have (period not exported):
   // importing them would show only the spend, a false loss, so they start unchecked.
   const semCobertura = useMemo(() => new Set(conferencia.filter((c) => c.liquido === 0 && c.outro > 0).map((c) => c.data)), [conferencia]);
-  const desmarcadaPorPadrao = (l: { data: string; linhas: number }) => l.linhas === 0 && semCobertura.has(l.data);
+  // Unchecked by default: day+product already registered (re-importing a file does not double it) and
+  // ad-only days the sales report does not cover.
+  const desmarcadaPorPadrao = (l: { chave: string; data: string; linhas: number }) => existentes.has(l.chave) || (l.linhas === 0 && semCobertura.has(l.data));
   const marcada = (l: { chave: string; data: string; linhas: number }) => (desmarcadaPorPadrao(l) ? fora.has(l.chave) : !fora.has(l.chave));
   const escolhidas = linhasFinais.filter(marcada);
   const novosProdutos = [...new Set(escolhidas.map((l) => l.produto))].filter((p) => !prods.includes(p));
@@ -109,9 +124,7 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd, delVarios }
       const ini = acharCabecalho(t);
       const m = detectarMapaMkt(t[ini] ?? []);
       setTabela(t); setInicio(ini); setMapa(m); setArquivo(file.name); setArquivoEmReais(anunciosEmReais(t, ini, m.anuncios));
-      // Rows already registered start unchecked, so importing the same file twice does not double them.
-      const linhas = montarLinhas(t, ini, m, { produtoFixo: produtoFixo.trim(), dataFixa }).linhas;
-      setFora(new Set(linhas.filter((l) => existentes.has(l.chave)).map((l) => l.chave)));
+      setFora(new Set()); setNomesTxt({});
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível ler o arquivo."); setTabela([]); setMapa(null);
     }
@@ -134,8 +147,6 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd, delVarios }
         if (!novas.length) throw new Error("Todas as vendas desse arquivo já foram adicionadas.");
         const t2 = [...t.slice(0, ini + 1), ...novas];
         setExtras((s) => [...s, { id: `${file.name}-${s.length}`, arquivo: file.name, tabela: t2, inicio: ini, mapa: m }]);
-        const ja = montarLinhas(t2, ini, m, { produtoFixo: produtoFixo.trim(), dataFixa }).linhas.filter((l) => existentes.has(l.chave)).map((l) => l.chave);
-        if (ja.length) setFora((s) => new Set([...s, ...ja]));
         return;
       }
       // Picked in the wrong order (ad report first, sales report second): swap them.
@@ -143,8 +154,7 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd, delVarios }
         setTabela2(tabela); setInicio2(inicio); setMapa2(mapa); setArquivo2(arquivo);
         setTabela(t); setInicio(ini); setMapa(m); setArquivo(file.name);
         setArquivoEmReais(anunciosEmReais(tabela, inicio, mapa.anuncios));
-        const linhas = montarLinhas(t, ini, m, { produtoFixo: produtoFixo.trim(), dataFixa }).linhas;
-        setFora(new Set(linhas.filter((l) => existentes.has(l.chave)).map((l) => l.chave)));
+        setFora(new Set());
         return;
       }
       if (m.anuncios < 0) throw new Error("Esse arquivo não tem uma coluna de gasto com anúncios.");
@@ -160,7 +170,7 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd, delVarios }
   }
   // The same column picked for two fields is almost always a slip.
   const repetidas = mapa ? CAMPOS.filter((c) => mapa[c.id] >= 0 && CAMPOS.some((o) => o.id !== c.id && mapa[o.id] === mapa[c.id])).map((c) => c.nome) : [];
-  function cancelar() { setTabela([]); setMapa(null); setArquivo(""); setFora(new Set()); setTabela2([]); setMapa2(null); setArquivo2(""); setPrincipal(null); setExtras([]); }
+  function cancelar() { setTabela([]); setMapa(null); setArquivo(""); setFora(new Set()); setTabela2([]); setMapa2(null); setArquivo2(""); setPrincipal(null); setExtras([]); setNomesTxt({}); }
   const nomes = [arquivo, ...extras.map((f) => f.arquivo), ...(arquivo2 ? [arquivo2] : [])].join(" + ");
 
   async function importar() {
@@ -183,6 +193,12 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd, delVarios }
     });
     const ok = await addVarios(linhas);
     setSalvando(false);
+    // Remember the names chosen, so the next import of these files already uses them.
+    if (ok) setApelidos((a) => {
+      const n = { ...a };
+      for (const o of originais) { const f = nomeFinal(o); if (f !== limparNomeProduto(o)) n[o] = f; else delete n[o]; }
+      return n;
+    });
     if (ok) { setFeito(`${linhas.length} lançamento(s) importado(s) de ${nomes}.`); cancelar(); }
   }
 
@@ -299,6 +315,17 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd, delVarios }
         {r.naoAprovadas > 0 && !!linhasFinais.length && <p className="text-xs text-muted-foreground">{r.naoAprovadas} venda(s) não aprovada(s) ficaram de fora (aguardando pagamento, recusada, reembolsada…).</p>}
         {mapa.liquido >= 0 && mapa.faturamento >= 0 && <p className="text-xs text-muted-foreground">A diferença entre o valor da venda e o valor líquido recebido entra como gasto de operação (taxa da plataforma).</p>}
         {r.ignoradas > 0 && !semProduto && <p className="text-xs text-muted-foreground">{r.ignoradas} linha(s) sem data ou sem valores foram ignoradas (totais, títulos, linhas vazias).</p>}
+        {originais.length > 0 && <details className="rounded-lg border border-border p-3 text-sm" open={originais.length !== new Set(originais.map(nomeFinal)).size || originais.some((o) => nomeFinal(o) !== o)}>
+          <summary className="cursor-pointer font-semibold">Nomes dos produtos ({originais.length} no arquivo → {new Set(originais.map(nomeFinal)).size} produto(s))</summary>
+          <p className="mt-1 text-xs text-muted-foreground">O mesmo produto pode ter nomes diferentes em cada conta ou plataforma. Dê o mesmo nome aos que são iguais para somar as vendas. O painel lembra esses nomes nas próximas importações.</p>
+          <datalist id="mkt-imp-nomes">{[...new Set([...prods, ...originais.map(nomeFinal)])].map((p) => <option key={p} value={p} />)}</datalist>
+          <div className="mt-2 grid gap-2">
+            {originais.map((o) => <label key={o} className="grid items-center gap-1 text-xs md:grid-cols-2 md:gap-3">
+              <span className="truncate text-muted-foreground" title={o}>{o}</span>
+              <input list="mkt-imp-nomes" aria-label={`Nome final de ${o}`} value={nomesTxt[o] ?? nomeFinal(o)} onChange={(e) => setNomesTxt((s) => ({ ...s, [o]: e.target.value }))} className={inp2} />
+            </label>)}
+          </div>
+        </details>}
         {novosProdutos.length > 0 && <p className="text-xs text-muted-foreground">Produtos novos que serão cadastrados: {novosProdutos.join(", ")}.</p>}
         {escolhidas.length > 0 && <p className="text-sm">Vão entrar <b>{escolhidas.length}</b> dia(s): faturamento <b className="text-primary">{brl(tot.f)}</b> · anúncios <b>{fmtAds(tot.a)}{adsEstrangeiro && cot ? ` a R$ ${cotacaoFmt(cot)}` : ""}</b> · operação <b>{brl(tot.o)}</b> · lucro <b className={lucro >= 0 ? "text-primary" : "text-destructive"}>{brl(lucro)}</b></p>}
         {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}

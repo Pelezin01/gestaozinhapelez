@@ -19,7 +19,7 @@ import { intervaloPeriodo, dentroPeriodo, type Periodo, type Intervalo } from "@
 import { comCotacoes, contaDaLista, despesasDeTaxas, ehEstrangeira, emMoedaDaConta, moedaDe, movimentosDeContas, resumoDeContas, saldoTotal, type Moeda } from "@/lib/account-balances";
 import { cotacaoDaMoeda } from "@/lib/cotacoes";
 import { useMercado } from "@/hooks/useMercado";
-import { carregarMetasMkt, contaDosAnuncios, lerExtra, METAS_MKT_KEY, roasAbaixoDaMeta } from "@/lib/marketing-metricas";
+import { carregarMetasMkt, contaDosAnuncios, lerExtra, METAS_MKT_KEY, produtoDaDespesaMkt, roasAbaixoDaMeta } from "@/lib/marketing-metricas";
 import { EmprestimosTab } from "@/components/emprestimos";
 import { carregarEmprestimos, EMPRESTIMOS_KEY, jurosRecebidos, movimentosEmprestimos, type Emprestimo } from "@/lib/loans";
 import { brl, hojeLocal, MESES, pct, uid } from "@/lib/formatar";
@@ -355,7 +355,11 @@ function Dashboard() {
     return v ? { id: p.id, data: p.data, produto: v.produto, categoria: v.categoria, qtd: v.qtd * f, preco: v.preco, custo: v.custo, conta, forma: p.forma ?? r.forma, cliente: r.cliente }
       : { id: p.id, data: p.data, produto: "Fiado: " + r.descricao, categoria: "Físico", qtd: 1, preco: p.valor, custo: 0, conta, forma: p.forma ?? r.forma, cliente: r.cliente };
   })), [receber]);
-  const vendasMkt = mkt.filter((m) => m.faturamento > 0).map((m): Venda => ({ id: m.id, data: m.data, produto: m.produto, categoria: "Marketing Digital", qtd: 1, preco: m.faturamento, custo: 0, conta: m.conta }));
+  // A marketing day counts its real number of sales (when informed), so quantities are sales, not days.
+  const vendasMkt = mkt.filter((m) => m.faturamento > 0).map((m): Venda => {
+    const qtd = lerExtra(m.obs).extra.vendas || 1;
+    return { id: m.id, data: m.data, produto: m.produto, categoria: "Marketing Digital", qtd, preco: m.faturamento / qtd, custo: 0, conta: m.conta };
+  });
   // Ads may be paid by another account (e.g. Kast in dollars): that account and amount ride in the row's obs.
   const despMkt = mkt.flatMap((m): Despesa[] => [
     ...(m.anuncios ? [{ id: m.id + "a", data: m.data, descricao: `Anúncios · ${m.produto}`, tipo: "Anúncios (MKT)", valor: m.anuncios, conta: contaDosAnuncios(m), valorMoeda: lerExtra(m.obs).extra.ads }] : []),
@@ -388,13 +392,16 @@ function Dashboard() {
     return [...m.values()].sort((a, b) => a.mes.localeCompare(b.mes)).map((e) => ({ ...e, Lucro: e.Receita - e.Gastos, mes: MESES[Number(e.mes.slice(5)) - 1] + "/" + e.mes.slice(2, 4) }));
   }, [V, D]);
 
+  // Per product: sales minus product cost minus that product's marketing (ads and operation).
   const produtos = useMemo(() => {
-    const m = new Map<string, { produto: string; categoria: Categoria; qtd: number; receita: number; custo: number }>();
-    for (const v of V) { const e = m.get(v.produto) ?? { produto: v.produto, categoria: v.categoria, qtd: 0, receita: 0, custo: 0 }; e.qtd += v.qtd; e.receita += v.qtd * v.preco; e.custo += v.qtd * v.custo; m.set(v.produto, e); }
-    return [...m.values()].map((p) => ({ ...p, lucro: p.receita - p.custo, margem: p.receita ? (p.receita - p.custo) / p.receita : 0 })).sort((a, b) => b.lucro - a.lucro);
-  }, [V]);
+    const m = new Map<string, { produto: string; categoria: Categoria; qtd: number; receita: number; custo: number; marketing: number }>();
+    const de = (produto: string, categoria: Categoria) => { const e = m.get(produto) ?? { produto, categoria, qtd: 0, receita: 0, custo: 0, marketing: 0 }; m.set(produto, e); return e; };
+    for (const v of V) { const e = de(v.produto, v.categoria); e.qtd += v.qtd; e.receita += v.qtd * v.preco; e.custo += v.qtd * v.custo; }
+    for (const d of D) { const p = produtoDaDespesaMkt(d); if (p) de(p, "Marketing Digital").marketing += d.valor; }
+    return [...m.values()].map((p) => { const lucro = p.receita - p.custo - p.marketing; return { ...p, lucro, margem: p.receita ? lucro / p.receita : lucro < 0 ? -1 : 0 }; }).sort((a, b) => b.receita - a.receita || b.lucro - a.lucro);
+  }, [V, D]);
 
-  const porCat = [...new Set([...cats.receitas, ...produtos.map((p) => p.categoria)])].map((c) => ({ name: c, value: produtos.filter((p) => p.categoria === c).reduce((s, p) => s + p.lucro, 0) })).filter((c) => c.value > 0);
+  const porCat = [...new Set([...cats.receitas, ...produtos.map((p) => p.categoria)])].map((c) => ({ name: c, value: produtos.filter((p) => p.categoria === c).reduce((s, p) => s + p.receita - p.custo, 0) })).filter((c) => c.value > 0);
   const porTipo = [...new Set([...cats.despesas, ...D.map((d) => d.tipo)])].map((t) => ({ name: t, value: D.filter((d) => d.tipo === t).reduce((s, d) => s + d.valor, 0) })).filter((c) => c.value > 0);
   const recentes = [...V.map((v) => ({ id: v.id, data: v.data, nome: `${v.produto} ×${v.qtd}`, valor: v.qtd * v.preco, tipo: "venda" as const })),
     ...Dp.map((d) => ({ id: d.id, data: d.data, nome: d.descricao, valor: -d.valor, tipo: "despesa" as const }))].sort((a, b) => b.data.localeCompare(a.data)).slice(0, 12);
@@ -592,7 +599,7 @@ function Dashboard() {
               <table className="w-full text-sm">
                 <thead className="text-left text-muted-foreground">
                   <tr className="border-b border-border">
-                    <th className="py-2">Produto</th><th>Categoria</th><th className="text-right">Qtd</th><th className="text-right">Receita</th><th className="text-right">Custo</th><th className="text-right">Lucro</th><th className="w-48 pl-6">Margem</th>
+                    <th className="py-2">Produto</th><th>Categoria</th><th className="text-right">Qtd</th><th className="text-right">Receita</th><th className="text-right">Custo</th><th className="text-right">Anúncios / operação</th><th className="text-right">Lucro</th><th className="w-48 pl-6">Margem</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -603,6 +610,7 @@ function Dashboard() {
                       <td className="text-right">{p.qtd.toLocaleString("pt-BR")}</td>
                       <td className="text-right">{brl(p.receita)}</td>
                       <td className="text-right text-muted-foreground">{brl(p.custo)}</td>
+                      <td className="text-right text-muted-foreground">{p.marketing ? brl(p.marketing) : "—"}</td>
                       <td className={`text-right font-semibold ${p.lucro >= 0 ? "text-primary" : "text-destructive"}`}>{brl(p.lucro)}</td>
                       <td className="pl-6">
                         <div className="flex items-center gap-2">
@@ -615,7 +623,7 @@ function Dashboard() {
                 </tbody>
               </table>
             </div>
-            <p className="mt-3 text-xs text-muted-foreground">Verde ≥ 40% · Amarelo 10–40% · Vermelho &lt; 10%. Venda de dólar costuma ter margem baixa e alto volume.</p>
+            <p className="mt-3 text-xs text-muted-foreground">Lucro = receita − custo do produto − anúncios e operação do marketing desse produto. Verde ≥ 40% · Amarelo 10–40% · Vermelho &lt; 10%. Venda de dólar costuma ter margem baixa e alto volume.</p>
           </Card>
         </section>
 

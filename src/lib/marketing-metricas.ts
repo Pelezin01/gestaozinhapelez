@@ -30,6 +30,12 @@ export function gravarExtra(texto: string, extra: ExtraMkt): string {
   return pares.length ? `${limpo}${limpo ? " " : ""}⟦${pares.join(";")}⟧` : limpo;
 }
 
+/** Expense types created from marketing rows ("Anúncios · Produto", "Operação · Produto"). */
+export const TIPOS_MKT = ["Anúncios (MKT)", "Operação (MKT)"];
+/** Product a marketing expense belongs to, read from its description; undefined for other expenses. */
+export const produtoDaDespesaMkt = (d: { tipo: string; descricao: string }) =>
+  TIPOS_MKT.includes(d.tipo) ? d.descricao.split(" · ").slice(1).join(" · ") || undefined : undefined;
+
 /** Account that paid the ads of a row (the revenue account when not set apart). */
 export const contaDosAnuncios = (m: MktLike) => lerExtra(m.obs).extra.contaAds || m.conta;
 

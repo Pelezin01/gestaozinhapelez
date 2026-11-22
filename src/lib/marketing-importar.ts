@@ -233,3 +233,24 @@ export function somarLinhas(listas: LinhaImport[][]): LinhaImport[] {
   }
   return [...out.values()].sort((a, b) => a.data.localeCompare(b.data) || a.produto.localeCompare(b.produto));
 }
+
+/* ---------- product names: the same product can have different names per account or platform ---------- */
+
+/** Names given to file products, remembered for the next imports (synced like the other "painel-*" keys). */
+export const APELIDOS_KEY = "painel-mkt-apelidos-v1";
+
+/** "• TinderSearch - Localizador" → "TinderSearch - Localizador": drops leading bullets/symbols and extra spaces. */
+export const limparNomeProduto = (n: string) => n.replace(/^[^\p{L}\p{N}]+/u, "").replace(/\s+/g, " ").trim();
+
+export function carregarApelidos(raw: string | null): Record<string, string> {
+  try {
+    const d: unknown = JSON.parse(raw ?? "{}");
+    if (!d || typeof d !== "object" || Array.isArray(d)) return {};
+    return Object.fromEntries(Object.entries(d as Record<string, unknown>).filter(([k, v]) => k && typeof v === "string" && v.trim()).map(([k, v]) => [k, (v as string).trim()]));
+  } catch { return {}; }
+}
+
+/** Gives each line its final product name; lines that end with the same name and day are summed. */
+export function renomearLinhas(linhas: LinhaImport[], nomeDe: (original: string) => string): LinhaImport[] {
+  return somarLinhas([linhas.map((l) => { const produto = nomeDe(l.produto) || l.produto; return { ...l, produto, chave: `${l.data}|${produto}` }; })]);
+}

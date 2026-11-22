@@ -134,3 +134,21 @@ describe("outras plataformas de vendas", () => {
     expect(m).toMatchObject({ faturamento: 5, liquido: 6 });
   });
 });
+
+import { carregarApelidos, limparNomeProduto, renomearLinhas } from "@/lib/marketing-importar";
+
+describe("nomes de produtos na importação", () => {
+  it("tira marcadores do começo do nome", () => {
+    expect(limparNomeProduto("• TinderSearch - Localizador  de Perfil")).toBe("TinderSearch - Localizador de Perfil");
+    expect(limparNomeProduto("ZapLens | Detetive I.A")).toBe("ZapLens | Detetive I.A");
+  });
+  it("produtos com o mesmo nome final somam no mesmo dia", () => {
+    const L = (produto: string, faturamento: number, vendas: number) => ({ chave: `2026-11-20|${produto}`, data: "2026-11-20", produto, faturamento, anuncios: 0, operacao: 1, vendas, linhas: vendas });
+    const r = renomearLinhas([L("• TinderSearch - Localizador", 100, 2), L("Tinder Search | Radar", 50, 1)], () => "Tinder Search");
+    expect(r).toEqual([{ chave: "2026-11-20|Tinder Search", data: "2026-11-20", produto: "Tinder Search", faturamento: 150, anuncios: 0, operacao: 2, vendas: 3, linhas: 3 }]);
+  });
+  it("carrega nomes lembrados com tolerância a lixo", () => {
+    expect(carregarApelidos('{"a":"B","c":"","d":3}')).toEqual({ a: "B" });
+    expect(carregarApelidos("x")).toEqual({});
+  });
+});

@@ -164,3 +164,38 @@ describe("desfazer importação", () => {
     await waitFor(() => expect(delVarios).toHaveBeenCalledWith(["a1", "a2", "b1", "m1"]));
   });
 });
+
+describe("nomes de produtos diferentes em cada conta", () => {
+  it("renomeia para somar e lembra o nome na próxima importação", async () => {
+    localStorage.removeItem("painel-mkt-apelidos-v1");
+    const c1 = "Codigo;DataAprovacao;Status;Produto;ValorVenda;ValorComissao\nA1;20/11/2026;Aprovado;• TinderSearch - Localizador;R$ 50,00;R$ 45,00";
+    const c2 = "Codigo;DataAprovacao;Status;Produto;ValorVenda;ValorComissao\nB1;20/11/2026;Aprovado;Tinder Search | Radar;R$ 30,00;R$ 27,00";
+    const addVarios = vi.fn(async () => true);
+    const tela = render(<MercadoCtx.Provider value={null}><ContasCtx.Provider value={contas}>
+      <ImportarMetricas itens={[]} prods={[]} addVarios={addVarios} addProd={vi.fn(async () => {})} />
+    </ContasCtx.Provider></MercadoCtx.Provider>);
+    fireEvent.change(screen.getByLabelText("Arquivo de métricas"), { target: { files: [arquivo(c1, "conta1.csv")] } });
+    await screen.findByText(/Confira de qual coluna/);
+    fireEvent.change(screen.getByLabelText("Segundo arquivo"), { target: { files: [arquivo(c2, "conta2.csv")] } });
+    await screen.findByText(/Outro relatório de vendas:/);
+    expect((screen.getByLabelText("Nome final de • TinderSearch - Localizador") as HTMLInputElement).value).toBe("TinderSearch - Localizador");
+    expect(screen.getByRole("button", { name: "Importar 2 dia(s)" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Nome final de • TinderSearch - Localizador"), { target: { value: "Tinder Search" } });
+    fireEvent.change(screen.getByLabelText("Nome final de Tinder Search | Radar"), { target: { value: "Tinder Search" } });
+    expect(screen.getByText(/2 no arquivo → 1 produto\(s\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Importar 1 dia(s)" }));
+    await waitFor(() => expect(addVarios).toHaveBeenCalled());
+    const [linha] = (addVarios.mock.calls[0] as unknown as [{ produto: string; faturamento: number }[]])[0];
+    expect(linha).toMatchObject({ produto: "Tinder Search", faturamento: 80 });
+    await waitFor(() => expect(JSON.parse(localStorage.getItem("painel-mkt-apelidos-v1")!)).toEqual({ "• TinderSearch - Localizador": "Tinder Search", "Tinder Search | Radar": "Tinder Search" }));
+
+    // Next import of the same file: the name is already the one chosen.
+    tela.unmount();
+    render(<MercadoCtx.Provider value={null}><ContasCtx.Provider value={contas}>
+      <ImportarMetricas itens={[]} prods={["Tinder Search"]} addVarios={vi.fn(async () => true)} addProd={vi.fn(async () => {})} />
+    </ContasCtx.Provider></MercadoCtx.Provider>);
+    fireEvent.change(screen.getByLabelText("Arquivo de métricas"), { target: { files: [arquivo(c2, "conta2.csv")] } });
+    await screen.findByText(/Confira de qual coluna/);
+    expect((screen.getByLabelText("Nome final de Tinder Search | Radar") as HTMLInputElement).value).toBe("Tinder Search");
+  });
+});
