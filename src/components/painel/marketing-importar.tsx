@@ -76,6 +76,12 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
       setErro(e instanceof Error ? e.message : "Não foi possível ler o arquivo."); setTabela([]); setMapa(null);
     }
   }
+  function redetectar() {
+    const m = detectarMapaMkt(tabela[inicio] ?? []);
+    setMapa(m); setArquivoEmReais(anunciosEmReais(tabela, inicio, m.anuncios));
+  }
+  // The same column picked for two fields is almost always a slip.
+  const repetidas = mapa ? CAMPOS.filter((c) => mapa[c.id] >= 0 && CAMPOS.some((o) => o.id !== c.id && mapa[o.id] === mapa[c.id])).map((c) => c.nome) : [];
   function cancelar() { setTabela([]); setMapa(null); setArquivo(""); setFora(new Set()); }
 
   async function importar() {
@@ -120,7 +126,7 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
         </label>
         {feito && <p className="mt-2 text-sm text-primary">{feito}</p>}
       </> : <div className="space-y-4">
-        <p className="text-sm text-muted-foreground"><b className="text-foreground">{arquivo}</b> · {tabela.length - inicio - 1} linha(s). Confira de qual coluna vem cada dado. Lucro, ROAS e custo por venda são calculados pelo painel.</p>
+        <p className="text-sm text-muted-foreground"><b className="text-foreground">{arquivo}</b> · {tabela.length - inicio - 1} linha(s). Confira de qual coluna vem cada dado. Lucro, ROAS e custo por venda são calculados pelo painel. <button type="button" onClick={redetectar} className="font-semibold text-primary underline">Detectar colunas de novo</button></p>
         <div className="grid gap-3 md:grid-cols-3">
           {CAMPOS.map((c) => <label key={c.id} className="text-sm">{c.nome}{colSelect(c.id)}</label>)}
           {mapa.produto < 0 && <label className="text-sm">Produto de todas as linhas
@@ -156,7 +162,9 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
           </table>
         </div> : <p className="text-sm text-destructive">Nenhuma linha com data e valores. Confira as colunas acima{mapa.produto < 0 ? " e o produto" : ""}.</p>}
         {escolhidas.some((l) => !existentes.has(l.chave) && diasComLanc.has(l.data)) && <p className="rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-xs text-accent">Alguns dias já têm lançamentos de marketing com outro produto. Se forem as mesmas vendas vindas de outro relatório (ex.: plataforma de vendas e UTMify), o faturamento vai contar duas vezes: desmarque esses dias.</p>}
-        {r.naoAprovadas > 0 && <p className="text-xs text-muted-foreground">{r.naoAprovadas} venda(s) não aprovada(s) ficaram de fora (aguardando pagamento, recusada, reembolsada…).</p>}
+        {repetidas.length > 0 && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">A mesma coluna está em mais de um campo ({repetidas.join(", ")}). Cada coluna deve ir para um campo só; os que o arquivo não tem ficam em "— não tem no arquivo —".</p>}
+        {mapa.status >= 0 && !r.linhas.length && r.naoAprovadas > 0 && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">Todas as linhas foram descartadas pelo campo "Status da venda": a coluna "{cabecalho[mapa.status]}" não tem vendas aprovadas. Se o arquivo não tem uma coluna de status (como o relatório diário da UTMify), escolha "— não tem no arquivo —".</p>}
+        {r.naoAprovadas > 0 && !!r.linhas.length && <p className="text-xs text-muted-foreground">{r.naoAprovadas} venda(s) não aprovada(s) ficaram de fora (aguardando pagamento, recusada, reembolsada…).</p>}
         {mapa.liquido >= 0 && mapa.faturamento >= 0 && <p className="text-xs text-muted-foreground">A diferença entre o valor da venda e o valor líquido recebido entra como gasto de operação (taxa da plataforma).</p>}
         {r.ignoradas > 0 && <p className="text-xs text-muted-foreground">{r.ignoradas} linha(s) sem data ou sem valores foram ignoradas (totais, títulos, linhas vazias).</p>}
         {novosProdutos.length > 0 && <p className="text-xs text-muted-foreground">Produtos novos que serão cadastrados: {novosProdutos.join(", ")}.</p>}

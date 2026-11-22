@@ -56,3 +56,16 @@ describe("anúncios pagos em dólar com planilha em reais", () => {
     expect(lerExtra(linha!.obs).extra).toMatchObject({ ads: 200, cot: 5 });
   });
 });
+
+describe("colunas trocadas por engano", () => {
+  it("avisa coluna repetida, explica o status que descarta tudo e volta à detecção automática", async () => {
+    await importar("Data;Gastos;Faturamento;Vendas;Conversão\n21/11/2026;R$ 100,00;R$ 300,00;3;2%");
+    fireEvent.change(screen.getByLabelText("Coluna de Gasto de operação"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("Coluna de Status da venda (só aprovadas contam)"), { target: { value: "4" } });
+    expect(screen.getByText(/A mesma coluna está em mais de um campo/)).toBeTruthy();
+    expect(screen.getByText(/Todas as linhas foram descartadas pelo campo "Status da venda"/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Detectar colunas de novo" }));
+    expect(screen.queryByText(/A mesma coluna está em mais de um campo/)).toBeNull();
+    expect(screen.getByRole("button", { name: /Importar 1 dia/ })).toBeTruthy();
+  });
+});
