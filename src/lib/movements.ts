@@ -43,3 +43,15 @@ export function totaisMov(ms: Mov[]) {
   const lucro = ms.reduce((s, m) => s + m.lucro, 0);
   return { vendido, despesas, total: vendido + despesas, foraDaConta: ms.reduce((s, m) => s + m.foraDaConta, 0), lucro, margem: vendido > 0 ? lucro / vendido : null };
 }
+
+/** One line per day: sold, spent, profit and margin (the daily marketing rows no longer flood the list). */
+export function resumoPorDia(ms: Mov[]) {
+  const dias = new Map<string, { data: string; n: number; vendido: number; despesas: number; lucro: number }>();
+  for (const m of ms) {
+    const d = dias.get(m.data) ?? { data: m.data, n: 0, vendido: 0, despesas: 0, lucro: 0 };
+    d.n++; d.lucro += m.lucro;
+    if (m.tipo === "despesa") d.despesas += m.volume; else d.vendido += m.volume;
+    dias.set(m.data, d);
+  }
+  return [...dias.values()].map((d) => ({ ...d, margem: d.vendido > 0 ? d.lucro / d.vendido : null })).sort((a, b) => b.data.localeCompare(a.data));
+}

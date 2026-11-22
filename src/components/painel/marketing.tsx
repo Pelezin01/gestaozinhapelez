@@ -3,14 +3,19 @@ import { useServerFn } from "@tanstack/react-start";
 import { AlertTriangle, Percent, Plus, ShoppingCart, Sparkles, Target, Trash2, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { gerarResumoSemanal } from "@/lib/marketing-summary.functions";
 import { supabase } from "@/integrations/supabase/client";
-import { brl, cotacaoFmt, dinheiro, hojeLocal, pct, r2 } from "@/lib/formatar";
+import { brl, cotacaoFmt, dinheiro, hojeLocal, pct, r2, uid } from "@/lib/formatar";
 import { ehEstrangeira, moedaDe, simboloDe } from "@/lib/account-balances";
-import { gravarExtra, lerExtra, metaDoProduto, porProduto as calcularPorProduto, roasAbaixoDaMeta, type MetasMkt } from "@/lib/marketing-metricas";
+import { arredondarParaCima, carregarPendentesManuais, gravarExtra, lerExtra, metaDoProduto, pendentesDe, PENDENTES_KEY, projetarRecuperacao, roasEquilibrio, somarPendentesManuais, type PendenteManual, porProduto as calcularPorProduto, roasAbaixoDaMeta, type MetasMkt } from "@/lib/marketing-metricas";
 import { ContasCtx, MercadoCtx } from "@/components/painel/contextos";
 import { ContaSelect } from "@/components/painel/contexto";
 import { Card, Kpi } from "@/components/painel/ui";
 import { inp2, type Mkt } from "@/components/painel/tipos";
 import { ImportarMetricas } from "@/components/painel/marketing-importar";
+import { usePersistente } from "@/hooks/usePersistente";
+
+/** Share of pending sales the owner expects to recover (8% by default), remembered. */
+const RECUPERACAO_KEY = "painel-mkt-recuperacao-v1";
+const carregarRecuperacao = (raw: string | null) => { const n = Number(JSON.parse(raw ?? "8")); return Number.isFinite(n) && n >= 0 && n <= 100 ? n : 8; };
 
 export type MktAcoes = { addLanc: (m: Omit<Mkt, "id">) => Promise<void>; addVarios: (m: Omit<Mkt, "id">[]) => Promise<boolean>; delLanc: (id: string) => Promise<void>; delVarios: (ids: string[]) => Promise<boolean>; addProd: (n: string) => Promise<void>; delProd: (n: string) => Promise<void> };
 export function MarketingTab({ itens, prods, acoes, metas, setMetas }: { itens: Mkt[]; prods: string[]; acoes: MktAcoes; metas: MetasMkt; setMetas: React.Dispatch<React.SetStateAction<MetasMkt>> }) {
@@ -37,7 +42,13 @@ export function MarketingTab({ itens, prods, acoes, metas, setMetas }: { itens: 
   const fat = doMes.reduce((s, i) => s + i.faturamento, 0), ads = doMes.reduce((s, i) => s + i.anuncios, 0), op = doMes.reduce((s, i) => s + i.operacao, 0);
   const vendasMes = doMes.reduce((s, i) => s + (lerExtra(i.obs).extra.vendas ?? 0), 0);
   const lucro = fat - ads - op;
+  const roasMes = ads ? fat / ads : 0;
+  const eqMes = roasEquilibrio(fat, op);
   const porProd = calcularPorProduto(doMes, prods);
+  // Pending sales typed by hand for this month, added to what came from imports.
+  const [pendManuais, setPendManuais] = usePersistente<PendenteManual[]>(PENDENTES_KEY, carregarPendentesManuais, []);
+  const manuaisMes = pendManuais.filter((p) => p.data.startsWith(mes));
+  const manualDe = (produto: string) => manuaisMes.filter((p) => p.produto === produto).reduce((s, p) => ({ n: s.n + p.qtd, v: s.v + p.valor }), { n: 0, v: 0 });
   const alertas = roasAbaixoDaMeta(itens, metas, hoje);
 
   function add(e: React.FormEvent<HTMLFormElement>) {
@@ -75,13 +86,14 @@ export function MarketingTab({ itens, prods, acoes, metas, setMetas }: { itens: 
         <Kpi label="Gasto em anúncios" value={brl(ads)} icon={<TrendingDown size={18} />} tone="text-accent" />
         <Kpi label="Gasto de operação" value={brl(op)} icon={<TrendingDown size={18} />} tone="text-destructive" />
         <Kpi label={lucro >= 0 ? "Lucro" : "Prejuízo"} value={brl(lucro)} sub={fat ? `Margem ${pct(lucro / fat)}` : undefined} icon={<Wallet size={18} />} tone={tone(lucro)} />
-        <Kpi label="ROAS" value={ads ? `${(fat / ads).toFixed(2)}x` : "—"} sub={metas.roasMinimo ? `Meta ${metas.roasMinimo.toFixed(2)}x` : "Faturamento ÷ anúncios"} icon={<Percent size={18} />} tone={ads && metas.roasMinimo && fat / ads < metas.roasMinimo ? "text-destructive" : "text-chart-3"} />
+        <Kpi label="ROAS" value={ads ? `${roasMes.toFixed(2)}x` : "—"} sub={[eqMes ? `Equilíbrio ${eqMes.toFixed(2)}x` : "", metas.roasMinimo ? `Meta ${metas.roasMinimo.toFixed(2)}x` : ""].filter(Boolean).join(" · ") || "Faturamento ÷ anúncios"} icon={<Percent size={18} />} tone={ads && ((eqMes && roasMes < eqMes) || (metas.roasMinimo && roasMes < metas.roasMinimo)) ? "text-destructive" : "text-chart-3"} />
         <Kpi label="Custo por venda" value={vendasMes && ads ? brl(ads / vendasMes) : "—"} sub={vendasMes ? `${vendasMes} venda(s) · ticket ${brl(fat / vendasMes)}` : "Informe as vendas do dia"} icon={<ShoppingCart size={18} />} tone="text-chart-3" />
       </section>
       {alertas.length > 0 && <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-4">
         <p className="flex items-center gap-2 text-sm font-semibold text-destructive"><AlertTriangle size={16} />ROAS abaixo da meta nos últimos 7 dias</p>
         <ul className="mt-2 grid gap-1 text-sm md:grid-cols-2">{alertas.map((a) => <li key={a.produto}><b>{a.produto}</b>: {a.roas.toFixed(2)}x (meta {a.meta.toFixed(2)}x) · {brl(a.anuncios)} em anúncios para {brl(a.faturamento)} de faturamento</li>)}</ul>
       </div>}
+      <VendasPendentes doMes={doMes} fat={fat} ads={ads} op={op} prods={prods} manuais={manuaisMes} setManuais={setPendManuais} hoje={hoje} />
       <ResumoIA itens={itens} />
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4">
@@ -99,6 +111,13 @@ export function MarketingTab({ itens, prods, acoes, metas, setMetas }: { itens: 
             <label className="flex items-center gap-2 text-sm"><Target size={16} className="text-chart-3" />ROAS mínimo para todos
               <input key={metas.roasMinimo ?? "x"} type="number" min="0" step="0.1" placeholder="Ex.: 2" defaultValue={metas.roasMinimo} onBlur={(e) => salvarMeta(null, e.target.value)} className={`${inp2} max-w-24`} aria-label="ROAS mínimo para todos os produtos" /></label>
             <p className="mt-2 text-xs text-muted-foreground">Produtos abaixo da meta nos últimos 7 dias aparecem em vermelho aqui e nos Avisos do Painel. Dá para definir uma meta por produto na tabela abaixo.</p>
+            <div className="mt-3 rounded-lg bg-muted/50 px-3 py-2 text-xs">
+              {eqMes ? <>
+                <p><b className="text-foreground">ROAS de equilíbrio no mês: {eqMes.toFixed(2)}x.</b> <span className="text-muted-foreground">É o mínimo para os anúncios se pagarem depois das taxas e da operação ({pct(op / fat)} do faturamento). Abaixo disso, cada real em anúncio dá prejuízo.</span></p>
+                {ads > 0 && <p className={`mt-1 font-semibold ${roasMes >= eqMes ? "text-primary" : "text-destructive"}`}>{roasMes >= eqMes ? `Seu ROAS (${roasMes.toFixed(2)}x) está acima do equilíbrio.` : `Seu ROAS (${roasMes.toFixed(2)}x) está abaixo do equilíbrio: faltam ${(eqMes - roasMes).toFixed(2)}x para empatar.`}</p>}
+                {metas.roasMinimo !== arredondarParaCima(eqMes) && <button type="button" onClick={() => setMetas((m) => ({ ...m, roasMinimo: arredondarParaCima(eqMes) }))} className="mt-2 font-semibold text-primary underline">Usar {arredondarParaCima(eqMes).toFixed(2)}x como meta mínima</button>}
+              </> : <p className="text-muted-foreground">O ROAS de equilíbrio aparece quando o mês tiver faturamento maior que a operação.</p>}
+            </div>
           </Card>
         </div>
         <Card title="Lançamento do dia" className="lg:col-span-2">
@@ -123,13 +142,15 @@ export function MarketingTab({ itens, prods, acoes, metas, setMetas }: { itens: 
       <ImportarMetricas itens={itens} prods={prods} addVarios={acoes.addVarios} addProd={acoes.addProd} delVarios={acoes.delVarios} />
       <Card title="Resultado por produto no mês">
         <div className="overflow-x-auto"><table className="w-full text-sm">
-          <thead className="text-left text-muted-foreground"><tr className="border-b border-border"><th className="py-2">Produto</th><th className="text-right">Faturamento</th><th className="text-right">Anúncios</th><th className="text-right">Operação</th><th className="text-right">Lucro/Prejuízo</th><th className="text-right">Vendas</th><th className="text-right">Custo/venda</th><th className="text-right">ROAS</th><th className="text-right">Meta ROAS</th></tr></thead>
+          <thead className="text-left text-muted-foreground"><tr className="border-b border-border"><th className="py-2">Produto</th><th className="text-right">Faturamento</th><th className="text-right">Anúncios</th><th className="text-right">Operação</th><th className="text-right">Lucro/Prejuízo</th><th className="text-right">Vendas</th><th className="text-right">Custo/venda</th><th className="text-right">ROAS</th><th className="text-right" title="ROAS mínimo para o produto não dar prejuízo">Equilíbrio</th><th className="text-right" title="Pix/boleto gerado e não pago">Pendentes</th><th className="text-right">Meta ROAS</th></tr></thead>
           <tbody>{porProd.map((x) => {
             const meta = metaDoProduto(metas, x.p);
-            const abaixo = !!meta && x.a > 0 && x.roas < meta;
+            const abaixo = x.a > 0 && ((!!meta && x.roas < meta) || (x.roasEq !== null && x.roas < x.roasEq));
             return <tr key={x.p} className="border-b border-border/50"><td className="py-2 font-medium">{x.p}</td><td className="text-right">{brl(x.f)}</td><td className="text-right text-muted-foreground">{brl(x.a)}</td><td className="text-right text-muted-foreground">{brl(x.o)}</td><td className={`text-right font-semibold ${tone(x.lucro)}`}>{brl(x.lucro)}</td>
               <td className="text-right">{x.vendas || "—"}</td><td className="text-right">{x.cpa !== null ? brl(x.cpa) : "—"}</td>
               <td className={`text-right ${abaixo ? "font-semibold text-destructive" : ""}`}>{x.a ? `${x.roas.toFixed(2)}x` : "—"}</td>
+              <td className="text-right text-muted-foreground" title={x.roasEq === null && x.f > 0 ? "A operação já consome todo o faturamento" : undefined}>{x.roasEq !== null ? `${x.roasEq.toFixed(2)}x` : "—"}</td>
+              {(() => { const m = manualDe(x.p), n = x.pendentes + m.n; return <td className="whitespace-nowrap text-right text-muted-foreground">{n ? `${n} · ${brl(x.pendValor + m.v)}` : "—"}</td>; })()}
               <td className="pl-2 text-right"><input key={`${x.p}:${metas.porProduto[x.p] ?? ""}`} type="number" min="0" step="0.1" defaultValue={metas.porProduto[x.p]} placeholder={metas.roasMinimo ? metas.roasMinimo.toFixed(1) : "—"} onBlur={(e) => salvarMeta(x.p, e.target.value)} aria-label={`Meta de ROAS de ${x.p}`} className="w-20 rounded-md border border-input bg-background px-2 py-1 text-right text-sm" /></td></tr>;
           })}</tbody>
         </table></div>
@@ -138,7 +159,7 @@ export function MarketingTab({ itens, prods, acoes, metas, setMetas }: { itens: 
         <div className="overflow-x-auto"><table className="w-full text-sm">
           <thead className="text-left text-muted-foreground"><tr className="border-b border-border"><th className="py-2">Data</th><th>Produto</th><th className="text-right">Faturamento</th><th className="text-right">Anúncios</th><th className="text-right">Operação</th><th className="text-right">Resultado do dia</th><th></th></tr></thead>
           <tbody>{doMes.map((i) => { const l = i.faturamento - i.anuncios - i.operacao; const { texto, extra } = lerExtra(i.obs); const cAds = nomeConta(extra.contaAds || i.conta); return (
-            <tr key={i.id} className="border-b border-border/50"><td className="py-2">{i.data.split("-").reverse().join("/")}</td><td>{i.produto}{texto && <span className="block text-xs text-muted-foreground">{texto}</span>}{extra.vendas ? <span className="block text-xs text-muted-foreground">{extra.vendas} venda(s)</span> : null}</td><td className="text-right">{brl(i.faturamento)}</td>
+            <tr key={i.id} className="border-b border-border/50"><td className="py-2">{i.data.split("-").reverse().join("/")}</td><td>{i.produto}{texto && <span className="block text-xs text-muted-foreground">{texto}</span>}{extra.vendas ? <span className="block text-xs text-muted-foreground">{extra.vendas} venda(s)</span> : null}{extra.pend ? <span className="block text-xs text-accent">{extra.pend} pendente(s) · {brl(extra.pendv ?? 0)}</span> : null}</td><td className="text-right">{brl(i.faturamento)}</td>
               <td className="text-right text-muted-foreground">{brl(i.anuncios)}{extra.ads ? <span className="block text-xs">{dinheiro(extra.ads, moedaDe(cAds))}{extra.cot ? ` × ${cotacaoFmt(extra.cot)}` : ""}{cAds ? ` · ${cAds.nome}` : ""}</span> : null}</td><td className="text-right text-muted-foreground">{brl(i.operacao)}</td>
               <td className={`text-right font-semibold ${tone(l)}`}>{l >= 0 ? "Lucro " : "Prejuízo "}{brl(Math.abs(l))}</td>
               <td className="pl-2"><button aria-label="Excluir" onClick={() => void acoes.delLanc(i.id)} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button></td></tr>); })}</tbody>
@@ -196,5 +217,78 @@ function ResumoIA({ itens }: { itens: Mkt[] }) {
         return t.trim() ? <p key={i}>{t}</p> : null;
       })}</div>}
     </div>
+  );
+}
+
+/**
+ * Pending sales of the month (Pix/boleto generated and not paid): from imports and typed by hand. Only for
+ * follow-up, never revenue or cash. Projects what recovering a share would add: ads were already paid, so
+ * the net value is all profit.
+ */
+function VendasPendentes({ doMes, fat, ads, op, prods, manuais, setManuais, hoje }: {
+  doMes: Mkt[]; fat: number; ads: number; op: number; prods: string[]; hoje: string;
+  manuais: PendenteManual[]; setManuais: React.Dispatch<React.SetStateAction<PendenteManual[]>>;
+}) {
+  const [taxa, setTaxa] = usePersistente(RECUPERACAO_KEY, carregarRecuperacao, 8);
+  const [erro, setErro] = useState("");
+  const taxaMedia = fat > 0 ? op / fat : 0;
+  const imp = pendentesDe(doMes), man = somarPendentesManuais(manuais, taxaMedia);
+  const p = { n: imp.n + man.n, valor: imp.valor + man.valor, liquido: imp.liquido + man.liquido };
+  const rec = projetarRecuperacao(p, taxa / 100);
+  const lucro = fat - ads - op, lucroCom = lucro + rec.caixa;
+  const roas = ads ? fat / ads : 0, roasCom = ads ? (fat + rec.faturamento) / ads : 0;
+  const tom = (v: number) => (v >= 0 ? "text-primary" : "text-destructive");
+  function adicionar(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget, f = new FormData(form);
+    const qtd = Number(f.get("qtd")), valor = Number(f.get("valor")), liquido = Number(f.get("liquido") || 0), produto = String(f.get("produto") ?? "").trim();
+    if (!(qtd > 0) || !(valor >= 0)) return setErro("Informe a quantidade e o valor das vendas pendentes.");
+    if (liquido > valor) return setErro("O líquido não pode ser maior que o valor da venda.");
+    setManuais((s) => [...s, { id: uid(), data: String(f.get("data") || hoje), produto, qtd, valor, ...(liquido > 0 ? { liquido } : {}) }]);
+    setErro(""); form.reset();
+  }
+  return (
+    <Card title="Vendas pendentes">
+      <div className="space-y-4">
+        {!p.n ? <p className="text-sm text-muted-foreground">Nenhuma venda pendente no mês. Lance abaixo as que estão aguardando pagamento (Pix ou boleto gerado e não pago). Elas também aparecem sozinhas ao importar o relatório da plataforma ou a coluna "Vendas pendentes" da UTMify.</p> : <>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="rounded-lg bg-muted/50 p-3"><p className="text-xs text-muted-foreground">Vendas pendentes</p><p className="font-display text-2xl font-bold text-accent">{p.n}</p></div>
+          <div className="rounded-lg bg-muted/50 p-3"><p className="text-xs text-muted-foreground">Valor parado (venda)</p><p className="font-display text-2xl font-bold">{brl(p.valor)}</p></div>
+          <div className="rounded-lg bg-muted/50 p-3"><p className="text-xs text-muted-foreground">Você receberia (líquido)</p><p className="font-display text-2xl font-bold">{brl(p.liquido)}</p></div>
+        </div>
+        {imp.n > 0 && man.n > 0 && <p className="text-xs text-muted-foreground">{imp.n} vieram da importação e {man.n} foram lançadas à mão.</p>}
+        <div className="rounded-lg border border-primary/30 bg-primary/5 p-4">
+          <label className="flex flex-wrap items-center gap-2 text-sm font-semibold">Se eu recuperar
+            <input type="number" min="0" max="100" step="1" value={taxa} onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n) && n >= 0 && n <= 100) setTaxa(n); }} aria-label="Porcentagem de recuperação" className="w-20 rounded-md border border-input bg-background px-2 py-1 text-right" />
+            % dessas vendas</label>
+          <p className="mt-2 text-sm">≈ <b>{rec.vendas.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}</b> venda(s) a mais e <b className="text-primary">+{brl(rec.caixa)}</b> de caixa{rec.taxas > 0 ? ` (já sem ${brl(rec.taxas)} de taxas)` : ""}.</p>
+          <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-3">
+            <li>Faturamento: {brl(fat)} → <b>{brl(fat + rec.faturamento)}</b></li>
+            <li>Lucro do mês: <span className={tom(lucro)}>{brl(lucro)}</span> → <b className={tom(lucroCom)}>{brl(lucroCom)}</b></li>
+            {ads > 0 && <li>ROAS: {roas.toFixed(2)}x → <b>{roasCom.toFixed(2)}x</b></li>}
+          </ul>
+          <p className="mt-2 text-xs text-muted-foreground">Os anúncios dessas vendas já foram pagos, então o que for recuperado vira lucro (menos a taxa da plataforma). É só uma projeção: nada disso entra no faturamento, no caixa ou nos relatórios até a venda ser paga.</p>
+        </div></>}
+
+        <form onSubmit={adicionar} className="grid gap-2 rounded-lg border border-border p-3 md:grid-cols-6 md:items-end">
+          <p className="text-sm font-semibold md:col-span-6">Lançar vendas pendentes à mão</p>
+          <label className="text-sm">Data<input name="data" type="date" defaultValue={hoje} required className={inp2} /></label>
+          <label className="text-sm md:col-span-2">Produto<input name="produto" list="mkt-pend-prods" placeholder="Opcional" className={inp2} /></label>
+          <datalist id="mkt-pend-prods">{prods.map((x) => <option key={x} value={x} />)}</datalist>
+          <label className="text-sm">Quantidade<input name="qtd" type="number" min="1" step="1" required className={inp2} /></label>
+          <label className="text-sm">Valor total (R$)<input name="valor" type="number" min="0" step="0.01" required placeholder="Valor das vendas" className={inp2} /></label>
+          <label className="text-sm">Líquido (R$)<input name="liquido" type="number" min="0" step="0.01" placeholder="Opcional" className={inp2} /></label>
+          <p className="text-xs text-muted-foreground md:col-span-5">Sem o líquido, ele é estimado pela taxa média do mês ({pct(taxaMedia)} do faturamento).</p>
+          <button className="rounded-lg bg-primary py-2 text-sm font-semibold text-primary-foreground">Adicionar</button>
+          {erro && <p role="alert" className="text-sm text-destructive md:col-span-6">{erro}</p>}
+        </form>
+        {manuais.length > 0 && <ul className="divide-y divide-border rounded-lg border border-border text-sm">
+          {[...manuais].sort((a, b) => b.data.localeCompare(a.data)).map((m) => <li key={m.id} className="flex items-center justify-between gap-2 px-3 py-2">
+            <span>{m.data.split("-").reverse().join("/")} · {m.produto || "Sem produto"} · <b>{m.qtd}</b> pendente(s) · {brl(m.valor)}{m.liquido ? ` (líquido ${brl(m.liquido)})` : ""}</span>
+            <button type="button" aria-label={`Excluir pendentes de ${m.data.split("-").reverse().join("/")}`} onClick={() => { if (confirm("Excluir este lançamento de vendas pendentes?")) setManuais((s) => s.filter((x) => x.id !== m.id)); }} className="text-muted-foreground hover:text-destructive"><Trash2 size={14} /></button>
+          </li>)}
+        </ul>}
+      </div>
+    </Card>
   );
 }

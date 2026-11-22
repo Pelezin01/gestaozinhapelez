@@ -72,7 +72,7 @@ describe("formatos reais de exportação", () => {
     expect(mapa).toMatchObject({ data: 2, status: 3, produto: 4, faturamento: 5, liquido: 6, anuncios: -1, vendas: -1 });
     const r = montarLinhas(t, 0, mapa, { produtoFixo: "", dataFixa: "" });
     expect(r.naoAprovadas).toBe(1);
-    expect(r.linhas).toEqual([{ chave: "2026-11-19|Curso X", data: "2026-11-19", produto: "Curso X", faturamento: 75.8, anuncios: 0, operacao: 7.98, vendas: 2, linhas: 2 }]);
+    expect(r.linhas).toEqual([{ chave: "2026-11-19|Curso X", data: "2026-11-19", produto: "Curso X", faturamento: 75.8, anuncios: 0, operacao: 7.98, vendas: 2, linhas: 2, pendentes: 1, pendValor: 37.9, pendLiquido: 33.91 }]);
   });
 
   it("relatório diário do rastreador (UTMify): gastos, despesas, faturamento e vendas; dias zerados e N/A ignorados", () => {
@@ -85,7 +85,7 @@ describe("formatos reais de exportação", () => {
     expect(mapa).toMatchObject({ data: 0, produto: -1, vendas: 2, anuncios: 4, operacao: 5, faturamento: 6, status: -1, liquido: -1 });
     const r = montarLinhas(t, 0, mapa, { produtoFixo: "Curso X", dataFixa: "" });
     expect(r.ignoradas).toBe(1);
-    expect(r.linhas).toEqual([{ chave: "2026-11-21|Curso X", data: "2026-11-21", produto: "Curso X", faturamento: 1100.75, anuncios: 1245.88, operacao: 10, vendas: 35, linhas: 1 }]);
+    expect(r.linhas).toEqual([{ chave: "2026-11-21|Curso X", data: "2026-11-21", produto: "Curso X", faturamento: 1100.75, anuncios: 1245.88, operacao: 10, vendas: 35, linhas: 1, pendentes: 2, pendValor: 62.9, pendLiquido: 62.9 }]);
   });
 });
 

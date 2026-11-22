@@ -3,7 +3,7 @@ import { FileUp } from "lucide-react";
 import { brl, cotacaoFmt, dinheiro, hojeLocal, r2 } from "@/lib/formatar";
 import { ehEstrangeira, MOEDAS, moedaDe, simboloDe } from "@/lib/account-balances";
 import { gravarExtra, lerExtra } from "@/lib/marketing-metricas";
-import { acharCabecalho, anunciosEmReais, CAMPOS, chavesExistentes, combinarGastos, conferirRelatorios, importacoesFeitas, detectarMapaMkt, APELIDOS_KEY, carregarApelidos, limparNomeProduto, renomearLinhas, gastosPorDia, lerPlanilha, montarLinhas, pareceRelatorioDeVendas, somarLinhas, type MapaMkt, type ModoRateio } from "@/lib/marketing-importar";
+import { acharCabecalho, anunciosEmReais, CAMPOS, chavesExistentes, combinarGastos, conferirRelatorios, importacoesFeitas, detectarMapaMkt, APELIDOS_KEY, carregarApelidos, limparNomeProduto, renomearLinhas, RATEIO_KEY, carregarRateio, gastosPorDia, lerPlanilha, montarLinhas, pareceRelatorioDeVendas, somarLinhas, type MapaMkt, type ModoRateio } from "@/lib/marketing-importar";
 import { ContasCtx, MercadoCtx } from "@/components/painel/contextos";
 import { ContaSelect } from "@/components/painel/contexto";
 import { Card } from "@/components/painel/ui";
@@ -52,7 +52,7 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd, delVarios }
   const [tabela2, setTabela2] = useState<string[][]>([]);
   const [inicio2, setInicio2] = useState(0);
   const [mapa2, setMapa2] = useState<MapaMkt | null>(null);
-  const [modo, setModo] = useState<ModoRateio>("principal");
+  const [modo, setModo] = usePersistente<ModoRateio>(RATEIO_KEY, carregarRateio, "proporcional");
   const [extras, setExtras] = useState<Fonte[]>([]);
   const [principalTxt, setPrincipal] = useState<string | null>(null);
 
@@ -66,13 +66,14 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd, delVarios }
   // Days that already have marketing entries for another product (e.g. the same sales from another report).
   const diasComLanc = useMemo(() => new Set(itens.map((i) => i.data)), [itens]);
   const r = useMemo(() => {
-    if (!mapa) return { linhas: [], ignoradas: 0, naoAprovadas: 0, porFonte: [] as number[] };
+    if (!mapa) return { linhas: [], ignoradas: 0, naoAprovadas: 0, pendentes: 0, porFonte: [] as number[] };
     const op = { produtoFixo: produtoFixo.trim(), dataFixa };
     const partes = [montarLinhas(tabela, inicio, mapa, op), ...extras.map((f) => montarLinhas(f.tabela, f.inicio, f.mapa, op))];
     return {
       linhas: somarLinhas(partes.map((x) => x.linhas)),
       ignoradas: partes.reduce((s, x) => s + x.ignoradas, 0),
       naoAprovadas: partes.reduce((s, x) => s + x.naoAprovadas, 0),
+      pendentes: partes.reduce((s, x) => s + x.pendentes, 0),
       porFonte: partes.slice(1).map((x) => x.linhas.length),
     };
   }, [tabela, inicio, mapa, extras, produtoFixo, dataFixa]);
@@ -188,6 +189,9 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd, delVarios }
           ads: l.anuncios > 0 ? adsNaMoeda(l.anuncios) : undefined,
           cot: adsEstrangeiro && l.anuncios > 0 ? cot : undefined,
           vendas: l.vendas || undefined,
+          pend: l.pendentes || undefined,
+          pendv: l.pendentes ? r2(l.pendValor ?? 0) : undefined,
+          pendl: l.pendentes ? r2(l.pendLiquido ?? 0) : undefined,
         }),
       };
     });
@@ -259,11 +263,13 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd, delVarios }
                 {(tabela2[inicio2] ?? []).map((c, i) => <option key={i} value={i}>{c || `Coluna ${i + 1}`}</option>)}
               </select></label>)}
             <label className="text-sm">Gasto do dia vai para<select value={modo} onChange={(e) => setModo(e.target.value as ModoRateio)} className={inp2}>
-              <option value="principal">O produto principal</option><option value="proporcional">Dividido pelo faturamento de cada produto</option></select></label>
+              <option value="proporcional">Dividido pelo faturamento de cada produto</option><option value="principal">Todo no produto principal</option></select></label>
             {modo === "principal" && <label className="text-sm">Produto principal<select value={principal} onChange={(e) => setPrincipal(e.target.value)} className={inp2}>
               {[...new Set([principal, ...produtosVendas, ...prods])].map((p) => <option key={p}>{p}</option>)}</select></label>}
           </div>
-          {modo === "proporcional" && <p className="text-xs text-muted-foreground">Dias com gasto e sem venda ficam no produto mais vendido ({principal}).</p>}
+          <p className="text-xs text-muted-foreground">{modo === "proporcional"
+            ? <>Cada produto leva a parte do gasto do dia igual à sua parte no faturamento, então os order bumps também pagam anúncio e o ROAS de cada um fica comparável. Dias com gasto e sem venda ficam no produto mais vendido ({principal}). Para ver um order bump junto com o produto principal, dê o mesmo nome aos dois em "Nomes dos produtos".</>
+            : <>Todo o gasto do dia fica em {principal}; os outros produtos aparecem sem custo de anúncio (lucro maior do que o real) e o ROAS do principal fica menor.</>} O painel lembra essa escolha.</p>
           {semCobertura.size > 0 && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">O relatório de vendas não tem {[...semCobertura].sort().map((d) => d.split("-").reverse().join("/")).join(", ")}, mas {arquivo2} mostra {brl(conferencia.filter((c) => semCobertura.has(c.data)).reduce((x, c) => x + c.outro, 0))} de faturamento nesses dias. Esses dias ficaram desmarcados para não lançar só o gasto. Adicione o relatório de vendas desse período (botão abaixo) ou marque-os se quiser lançar só o gasto.</p>}
           {conferencia.length > 0 && <details className="text-sm">
             <summary className="cursor-pointer font-semibold">Conferência entre os relatórios ({conferencia.filter((c) => Math.abs(c.diferenca) >= 0.01).length ? `${conferencia.filter((c) => Math.abs(c.diferenca) >= 0.01).length} dia(s) com diferença` : "tudo bate"})</summary>
@@ -292,18 +298,19 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd, delVarios }
 
         {linhasFinais.length ? <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="text-left text-muted-foreground"><tr className="border-b border-border"><th className="py-2"><span className="sr-only">Importar</span></th><th>Data</th><th>Produto</th><th className="text-right">Faturamento</th><th className="text-right">Anúncios</th><th className="text-right">Operação</th><th className="text-right">Vendas</th><th className="text-right">Lucro</th></tr></thead>
+            <thead className="text-left text-muted-foreground"><tr className="border-b border-border"><th className="py-2"><span className="sr-only">Importar</span></th><th>Data</th><th>Produto</th><th className="text-right">Faturamento</th><th className="text-right">Anúncios</th><th className="text-right">Operação</th><th className="text-right">Vendas</th><th className="text-right" title="Pix/boleto gerado e não pago: não entra no faturamento">Pendentes</th><th className="text-right">Lucro</th></tr></thead>
             <tbody>{linhasFinais.map((l) => {
               const dup = existentes.has(l.chave), on = marcada(l);
               const lu = l.faturamento - adsReais(l.anuncios) - l.operacao;
               return <tr key={l.chave} className={`border-b border-border/50 ${on ? "" : "opacity-50"}`}>
                 <td className="py-2 pr-2"><input type="checkbox" checked={on} onChange={() => alternar(l.chave)} aria-label={`Importar ${l.produto} de ${l.data}`} /></td>
                 <td className="whitespace-nowrap">{l.data.split("-").reverse().join("/")}</td>
-                <td>{l.produto}{!prods.includes(l.produto) && <span className="ml-1 rounded-full bg-chart-3/15 px-1.5 text-xs text-chart-3">novo</span>}{dup ? <span className="ml-1 rounded-full bg-accent/15 px-1.5 text-xs text-accent">já lançado</span> : diasComLanc.has(l.data) && <span className="ml-1 rounded-full bg-accent/15 px-1.5 text-xs text-accent" title="Esse dia já tem lançamento de outro produto">dia já tem lançamento</span>}{l.linhas > 1 && <span className="block text-xs text-muted-foreground">{l.linhas} linhas somadas</span>}{l.linhas === 0 && (semCobertura.has(l.data) ? <span className="block text-xs font-semibold text-destructive">vendas desse dia não estão no relatório de vendas</span> : <span className="block text-xs text-muted-foreground">gasto sem venda no dia</span>)}</td>
+                <td>{l.produto}{!prods.includes(l.produto) && <span className="ml-1 rounded-full bg-chart-3/15 px-1.5 text-xs text-chart-3">novo</span>}{dup ? <span className="ml-1 rounded-full bg-accent/15 px-1.5 text-xs text-accent">já lançado</span> : diasComLanc.has(l.data) && <span className="ml-1 rounded-full bg-accent/15 px-1.5 text-xs text-accent" title="Esse dia já tem lançamento de outro produto">dia já tem lançamento</span>}{l.linhas > 1 && <span className="block text-xs text-muted-foreground">{l.linhas} linhas somadas</span>}{l.linhas === 0 && (semCobertura.has(l.data) ? <span className="block text-xs font-semibold text-destructive">vendas desse dia não estão no relatório de vendas</span> : <span className="block text-xs text-muted-foreground">{l.anuncios ? "gasto sem venda no dia" : "só vendas pendentes"}</span>)}</td>
                 <td className="text-right">{brl(l.faturamento)}</td>
                 <td className="whitespace-nowrap text-right text-muted-foreground">{fmtAds(l.anuncios)}</td>
                 <td className="text-right text-muted-foreground">{brl(l.operacao)}</td>
                 <td className="text-right">{l.vendas || "—"}</td>
+                <td className="whitespace-nowrap text-right text-muted-foreground">{l.pendentes ? `${l.pendentes} · ${brl(l.pendValor ?? 0)}` : "—"}</td>
                 <td className={`text-right font-semibold ${lu >= 0 ? "text-primary" : "text-destructive"}`}>{brl(lu)}</td>
               </tr>;
             })}</tbody>
@@ -312,7 +319,7 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd, delVarios }
         {escolhidas.some((l) => !existentes.has(l.chave) && diasComLanc.has(l.data)) && <p className="rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-xs text-accent">Alguns dias já têm lançamentos de marketing com outro produto. Se forem as mesmas vendas vindas de outro relatório (ex.: plataforma de vendas e UTMify), o faturamento vai contar duas vezes: desmarque esses dias.</p>}
         {repetidas.length > 0 && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">A mesma coluna está em mais de um campo ({repetidas.join(", ")}). Cada coluna deve ir para um campo só; os que o arquivo não tem ficam em "— não tem no arquivo —".</p>}
         {mapa.status >= 0 && !linhasFinais.length && r.naoAprovadas > 0 && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">Todas as linhas foram descartadas pelo campo "Status da venda": a coluna "{cabecalho[mapa.status]}" não tem vendas aprovadas. Se o arquivo não tem uma coluna de status (como o relatório diário da UTMify), escolha "— não tem no arquivo —".</p>}
-        {r.naoAprovadas > 0 && !!linhasFinais.length && <p className="text-xs text-muted-foreground">{r.naoAprovadas} venda(s) não aprovada(s) ficaram de fora (aguardando pagamento, recusada, reembolsada…).</p>}
+        {r.naoAprovadas > 0 && !!linhasFinais.length && <p className="text-xs text-muted-foreground">{r.naoAprovadas} venda(s) não aprovada(s) ficaram fora do faturamento{r.pendentes ? `; ${r.pendentes} delas aguardam pagamento e entram em "Vendas pendentes" (só para acompanhar e projetar recuperação)` : ""}.</p>}
         {mapa.liquido >= 0 && mapa.faturamento >= 0 && <p className="text-xs text-muted-foreground">A diferença entre o valor da venda e o valor líquido recebido entra como gasto de operação (taxa da plataforma).</p>}
         {r.ignoradas > 0 && !semProduto && <p className="text-xs text-muted-foreground">{r.ignoradas} linha(s) sem data ou sem valores foram ignoradas (totais, títulos, linhas vazias).</p>}
         {originais.length > 0 && <details className="rounded-lg border border-border p-3 text-sm" open={originais.length !== new Set(originais.map(nomeFinal)).size || originais.some((o) => nomeFinal(o) !== o)}>
@@ -327,7 +334,7 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd, delVarios }
           </div>
         </details>}
         {novosProdutos.length > 0 && <p className="text-xs text-muted-foreground">Produtos novos que serão cadastrados: {novosProdutos.join(", ")}.</p>}
-        {escolhidas.length > 0 && <p className="text-sm">Vão entrar <b>{escolhidas.length}</b> dia(s): faturamento <b className="text-primary">{brl(tot.f)}</b> · anúncios <b>{fmtAds(tot.a)}{adsEstrangeiro && cot ? ` a R$ ${cotacaoFmt(cot)}` : ""}</b> · operação <b>{brl(tot.o)}</b> · lucro <b className={lucro >= 0 ? "text-primary" : "text-destructive"}>{brl(lucro)}</b></p>}
+        {escolhidas.length > 0 && <p className="text-sm">Vão entrar <b>{escolhidas.length}</b> dia(s): faturamento <b className="text-primary">{brl(tot.f)}</b> · anúncios <b>{fmtAds(tot.a)}{adsEstrangeiro && cot ? ` a R$ ${cotacaoFmt(cot)}` : ""}</b> · operação <b>{brl(tot.o)}</b> · lucro <b className={lucro >= 0 ? "text-primary" : "text-destructive"}>{brl(lucro)}</b>{escolhidas.some((l) => l.pendentes) && <> · pendentes <b>{escolhidas.reduce((s, l) => s + (l.pendentes ?? 0), 0)}</b> ({brl(escolhidas.reduce((s, l) => s + (l.pendValor ?? 0), 0))})</>}</p>}
         {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
         <div className="flex gap-2">
           <button type="button" disabled={!escolhidas.length || salvando} onClick={() => void importar()} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-40">{salvando ? "Importando…" : `Importar ${escolhidas.length} dia(s)`}</button>

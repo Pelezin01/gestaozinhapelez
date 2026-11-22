@@ -5,7 +5,9 @@
  */
 import { diasEntreDatas } from "@/lib/formatar";
 
-export type ExtraMkt = { contaAds?: string | undefined; ads?: number | undefined; cot?: number | undefined; vendas?: number | undefined };
+export type ExtraMkt = { contaAds?: string | undefined; ads?: number | undefined; cot?: number | undefined; vendas?: number | undefined;
+  /** Pending sales of the day (waiting payment): count, sale value and net value. Not revenue. */
+  pend?: number | undefined; pendv?: number | undefined; pendl?: number | undefined };
 type MktLike = { id: string; data: string; produto: string; faturamento: number; anuncios: number; operacao: number; obs: string; conta: string };
 
 const TAG = /\s*⟦([^⟧]*)⟧\s*$/;
@@ -19,7 +21,7 @@ export function lerExtra(obs: string | null | undefined): { texto: string; extra
     const [k, v] = par.split("=");
     if (!k || v === undefined || v === "") continue;
     if (k === "contaAds") extra.contaAds = v;
-    else if (k === "ads" || k === "cot" || k === "vendas") { const n = Number(v); if (Number.isFinite(n) && n >= 0) extra[k] = n; }
+    else if (k === "ads" || k === "cot" || k === "vendas" || k === "pend" || k === "pendv" || k === "pendl") { const n = Number(v); if (Number.isFinite(n) && n >= 0) extra[k] = n; }
   }
   return { texto: s.slice(0, m.index), extra };
 }
@@ -40,7 +42,46 @@ export const produtoDaDespesaMkt = (d: { tipo: string; descricao: string }) =>
 export const contaDosAnuncios = (m: MktLike) => lerExtra(m.obs).extra.contaAds || m.conta;
 
 /* ---------- metrics ---------- */
-export type LinhaProduto = { p: string; f: number; a: number; o: number; lucro: number; roas: number; vendas: number; cpa: number | null; ticket: number | null };
+export type LinhaProduto = { p: string; f: number; a: number; o: number; lucro: number; roas: number; vendas: number; cpa: number | null; ticket: number | null; roasEq: number | null; pendentes: number; pendValor: number; pendLiquido: number };
+
+/** Pending sales of a set of marketing rows, and what recovering a share of them would bring. */
+export function pendentesDe(itens: { obs: string }[]) {
+  let n = 0, valor = 0, liquido = 0;
+  for (const i of itens) { const e = lerExtra(i.obs).extra; n += e.pend ?? 0; valor += e.pendv ?? 0; liquido += e.pendl ?? e.pendv ?? 0; }
+  return { n, valor, liquido };
+}
+/** Pending sales typed by hand (kept apart from the marketing rows, so imports never see them as "already registered"). */
+export type PendenteManual = { id: string; data: string; produto: string; qtd: number; valor: number; liquido?: number | undefined };
+export const PENDENTES_KEY = "painel-mkt-pendentes-v1";
+export function carregarPendentesManuais(raw: string | null): PendenteManual[] {
+  try {
+    const d: unknown = JSON.parse(raw ?? "[]");
+    if (!Array.isArray(d)) return [];
+    return (d as PendenteManual[]).filter((p) => p && typeof p.id === "string" && typeof p.data === "string" && Number(p.qtd) > 0)
+      .map((p) => ({ id: p.id, data: p.data, produto: String(p.produto ?? ""), qtd: Number(p.qtd), valor: Number(p.valor) || 0, ...(Number(p.liquido) > 0 ? { liquido: Number(p.liquido) } : {}) }));
+  } catch { return []; }
+}
+/** Manual pending entries as totals; without a typed net value it is estimated by the month's fee share. */
+export function somarPendentesManuais(ps: PendenteManual[], taxaMedia: number) {
+  const t = Math.min(Math.max(taxaMedia, 0), 0.9);
+  return ps.reduce((s, p) => ({ n: s.n + p.qtd, valor: s.valor + p.valor, liquido: s.liquido + (p.liquido ?? p.valor * (1 - t)) }), { n: 0, valor: 0, liquido: 0 });
+}
+
+/** Recovering `taxa` (0–1) of the pending sales: extra revenue, extra fees and extra cash/profit (ads were already paid). */
+export function projetarRecuperacao(p: { n: number; valor: number; liquido: number }, taxa: number) {
+  return { vendas: p.n * taxa, faturamento: p.valor * taxa, taxas: (p.valor - p.liquido) * taxa, caixa: p.liquido * taxa };
+}
+
+/**
+ * Break-even ROAS: profit = revenue − ads − operation is zero when ads = revenue − operation, so the ROAS
+ * that only pays the costs is revenue ÷ (revenue − operation). Below it every real spent on ads loses money.
+ * null when there is no revenue or operation already takes all of it (no ROAS breaks even).
+ */
+export function roasEquilibrio(faturamento: number, operacao: number): number | null {
+  return faturamento > 0 && faturamento - operacao > 0 ? faturamento / (faturamento - operacao) : null;
+}
+/** Rounded up to the cent, so a goal set from it never sits below break-even. */
+export const arredondarParaCima = (n: number) => Math.ceil(n * 100 - 1e-9) / 100;
 
 export function porProduto(itens: MktLike[], prods: string[]): LinhaProduto[] {
   const nomes = [...new Set([...prods, ...itens.map((i) => i.produto)])];
@@ -48,7 +89,8 @@ export function porProduto(itens: MktLike[], prods: string[]): LinhaProduto[] {
     const l = itens.filter((i) => i.produto === p);
     const f = l.reduce((s, i) => s + i.faturamento, 0), a = l.reduce((s, i) => s + i.anuncios, 0), o = l.reduce((s, i) => s + i.operacao, 0);
     const vendas = l.reduce((s, i) => s + (lerExtra(i.obs).extra.vendas ?? 0), 0);
-    return { p, f, a, o, lucro: f - a - o, roas: a ? f / a : 0, vendas, cpa: vendas ? a / vendas : null, ticket: vendas ? f / vendas : null };
+    const pd = pendentesDe(l);
+    return { p, f, a, o, lucro: f - a - o, roas: a ? f / a : 0, vendas, cpa: vendas ? a / vendas : null, ticket: vendas ? f / vendas : null, roasEq: roasEquilibrio(f, o), pendentes: pd.n, pendValor: pd.valor, pendLiquido: pd.liquido };
   });
 }
 

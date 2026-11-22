@@ -199,3 +199,36 @@ describe("nomes de produtos diferentes em cada conta", () => {
     expect((screen.getByLabelText("Nome final de Tinder Search | Radar") as HTMLInputElement).value).toBe("Tinder Search");
   });
 });
+
+describe("rateio dos anúncios entre produtos", () => {
+  it("por padrão divide pelo faturamento e lembra a escolha", async () => {
+    localStorage.removeItem("painel-mkt-rateio-v1");
+    const vendas = "Codigo;DataAprovacao;Status;Produto;ValorVenda;ValorComissao\nA1;19/11/2026;Aprovado;Curso X;R$ 300,00;R$ 270,00\nA2;19/11/2026;Aprovado;Bump;R$ 100,00;R$ 90,00";
+    const utm = "Data;Vendas;Gastos;Despesas;Faturamento\n19/11/2026;2;R$ 200,00;R$ 0,00;R$ 360,00";
+    const montarTela = async (addVarios = vi.fn(async () => true)) => {
+      const t = render(<MercadoCtx.Provider value={null}><ContasCtx.Provider value={contas}>
+        <ImportarMetricas itens={[]} prods={[]} addVarios={addVarios} addProd={vi.fn(async () => {})} />
+      </ContasCtx.Provider></MercadoCtx.Provider>);
+      fireEvent.change(screen.getByLabelText("Arquivo de métricas"), { target: { files: [arquivo(vendas, "vendas.csv")] } });
+      await screen.findByText(/Confira de qual coluna/);
+      fireEvent.change(screen.getByLabelText("Segundo arquivo"), { target: { files: [arquivo(utm, "utmify.csv")] } });
+      await screen.findByText(/Gastos com anúncios:/);
+      return t;
+    };
+    const addVarios = vi.fn(async () => true);
+    const t1 = await montarTela(addVarios);
+    expect((screen.getByLabelText("Gasto do dia vai para") as HTMLSelectElement).value).toBe("proporcional");
+    fireEvent.click(screen.getByRole("button", { name: "Importar 2 dia(s)" }));
+    await waitFor(() => expect(addVarios).toHaveBeenCalled());
+    const linhas = (addVarios.mock.calls[0] as unknown as [{ produto: string; anuncios: number }[]])[0];
+    expect(Object.fromEntries(linhas.map((l) => [l.produto, l.anuncios]))).toEqual({ "Curso X": 150, Bump: 50 });
+    t1.unmount();
+
+    // Choosing "todo no principal" is remembered for the next import.
+    const t2 = await montarTela();
+    fireEvent.change(screen.getByLabelText("Gasto do dia vai para"), { target: { value: "principal" } });
+    t2.unmount();
+    await montarTela();
+    expect((screen.getByLabelText("Gasto do dia vai para") as HTMLSelectElement).value).toBe("principal");
+  });
+});

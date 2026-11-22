@@ -6,10 +6,12 @@
  */
 import { dataBR, decodificar, lerCSV, valorBR } from "@/lib/conciliacao";
 
-export type CampoMkt = "data" | "produto" | "faturamento" | "anuncios" | "operacao" | "vendas" | "status" | "liquido";
+export type CampoMkt = "data" | "produto" | "faturamento" | "anuncios" | "operacao" | "vendas" | "status" | "liquido" | "pendentes";
 /** Column index per field; -1 = the file does not have it. */
 export type MapaMkt = Record<CampoMkt, number>;
-export type LinhaImport = { chave: string; data: string; produto: string; faturamento: number; anuncios: number; operacao: number; vendas: number; linhas: number };
+export type LinhaImport = { chave: string; data: string; produto: string; faturamento: number; anuncios: number; operacao: number; vendas: number; linhas: number;
+  /** Sales started but not paid (Pix/boleto waiting): count, sale value and what would reach you. Not revenue. */
+  pendentes?: number; pendValor?: number; pendLiquido?: number };
 
 export const CAMPOS: { id: CampoMkt; nome: string }[] = [
   { id: "data", nome: "Data" },
@@ -20,7 +22,11 @@ export const CAMPOS: { id: CampoMkt; nome: string }[] = [
   { id: "vendas", nome: "Vendas (quantidade)" },
   { id: "status", nome: "Status da venda (só aprovadas contam)" },
   { id: "liquido", nome: "Valor líquido recebido (a diferença vira taxa)" },
+  { id: "pendentes", nome: "Vendas pendentes (quantidade)" },
 ];
+
+/** Statuses of a sale started but not paid yet (could still be recovered). Refused/refunded/canceled are not. */
+export const PENDENTE = /aguardando|pendente|waiting|pending|gerado|em analise|processando|em aberto/;
 
 /** Payment statuses that mean the money came in. */
 export const APROVADO = /aprovad|approved|^pag[oa]|paid|complet|concluid|confirmad|autorizad/;
@@ -38,6 +44,7 @@ const PADROES: [CampoMkt, RegExp][] = [
   ["anuncios", /valor usado|amount spent|gasto|investimento|investido|spend|anuncio|\bads?\b|trafego/],
   ["operacao", /operacao|operacional|^taxas?\b|^despesas?\b|operation/],
   ["vendas", /^(n(o|º|°)? de )?(vendas|compras|pedidos|resultados|purchases|results|conversoes|conversions|qtd|quantidade)$/],
+  ["pendentes", /pendentes?\b|^pending|aguardando pagamento/],
   ["status", /^(status|situacao)( d[ao] (venda|transacao|compra|pagamento|pedido))?$/],
   ["liquido", /^valor (da )?comissao$|liquido|^net\b|valor recebido|^comissao$|you receive|comissao do produtor|voce recebeu|minha comissao/],
 ];
@@ -45,7 +52,7 @@ const IGNORAR = /lucro|profit|roas|margem|\bpor\b|per |cpa|cpc|cpm|ctr|custo por
 
 export function detectarMapaMkt(cabecalho: string[]): MapaMkt {
   const cab = cabecalho.map(norm);
-  const mapa: MapaMkt = { data: -1, produto: -1, faturamento: -1, anuncios: -1, operacao: -1, vendas: -1, status: -1, liquido: -1 };
+  const mapa: MapaMkt = { data: -1, produto: -1, faturamento: -1, anuncios: -1, operacao: -1, vendas: -1, status: -1, liquido: -1, pendentes: -1 };
   const usados = new Set<number>();
   for (const [campo, re] of PADROES) {
     if (mapa[campo] >= 0) continue;
@@ -105,25 +112,49 @@ const num = (txt: string | undefined) => { const v = valorBR(txt ?? ""); return 
  */
 export function montarLinhas(tabela: string[][], inicio: number, mapa: MapaMkt, op: { produtoFixo: string; dataFixa: string }) {
   const grupos = new Map<string, LinhaImport>();
-  let ignoradas = 0, naoAprovadas = 0;
+  let ignoradas = 0, naoAprovadas = 0, pendentes = 0;
   const porLinha = mapa.vendas < 0 && mapa.status >= 0;
+  const grupo = (data: string, produto: string) => {
+    const chave = `${data}|${produto}`;
+    const g = grupos.get(chave) ?? { chave, data, produto, faturamento: 0, anuncios: 0, operacao: 0, vendas: 0, linhas: 0 };
+    grupos.set(chave, g);
+    return g;
+  };
+  const pendencia = (g: LinhaImport, n: number, valor: number, liquido: number) => {
+    g.pendentes = (g.pendentes ?? 0) + n; g.pendValor = (g.pendValor ?? 0) + valor; g.pendLiquido = (g.pendLiquido ?? 0) + liquido;
+  };
   for (const l of tabela.slice(inicio + 1)) {
-    if (mapa.status >= 0 && !APROVADO.test(norm(l[mapa.status] ?? ""))) { if (l.some((c) => c.trim())) naoAprovadas++; continue; }
-    const data = mapa.data >= 0 ? dataBR(l[mapa.data] ?? "") : op.dataFixa;
     const produto = (mapa.produto >= 0 ? (l[mapa.produto] ?? "").trim() : "") || op.produtoFixo;
+    if (mapa.status >= 0) {
+      const st = norm(l[mapa.status] ?? "");
+      if (!APROVADO.test(st)) {
+        if (l.some((c) => c.trim())) naoAprovadas++;
+        // Waiting payment: counted apart (not revenue). No approval date yet, so the first date in the row is used.
+        if (PENDENTE.test(st)) {
+          const data = (mapa.data >= 0 ? dataBR(l[mapa.data] ?? "") : "") || l.map((c) => dataBR(c)).find(Boolean) || op.dataFixa;
+          const valor = mapa.faturamento >= 0 ? num(l[mapa.faturamento]) : 0;
+          if (data && produto) { pendencia(grupo(data, produto), 1, valor, mapa.liquido >= 0 ? num(l[mapa.liquido]) : valor); pendentes++; }
+        }
+        continue;
+      }
+    }
+    const data = mapa.data >= 0 ? dataBR(l[mapa.data] ?? "") : op.dataFixa;
     const faturamento = mapa.faturamento >= 0 ? num(l[mapa.faturamento]) : 0;
     const taxa = mapa.liquido >= 0 && faturamento > 0 ? Math.max(0, faturamento - num(l[mapa.liquido])) : 0;
     const v = { faturamento, anuncios: mapa.anuncios >= 0 ? num(l[mapa.anuncios]) : 0, operacao: (mapa.operacao >= 0 ? num(l[mapa.operacao]) : 0) + taxa, vendas: porLinha ? 1 : mapa.vendas >= 0 ? num(l[mapa.vendas]) : 0 };
-    if (!data || !produto || !(v.faturamento || v.anuncios || v.operacao || v.vendas)) { ignoradas++; continue; }
-    const chave = `${data}|${produto}`;
-    const g = grupos.get(chave) ?? { chave, data, produto, faturamento: 0, anuncios: 0, operacao: 0, vendas: 0, linhas: 0 };
+    // A count-only pending column (UTMify): value estimated by the row's own average ticket.
+    const pend = mapa.pendentes >= 0 ? Math.round(num(l[mapa.pendentes])) : 0;
+    if (!data || !produto || !(v.faturamento || v.anuncios || v.operacao || v.vendas || pend)) { ignoradas++; continue; }
+    const g = grupo(data, produto);
     g.faturamento += v.faturamento; g.anuncios += v.anuncios; g.operacao += v.operacao; g.vendas += v.vendas; g.linhas++;
-    grupos.set(chave, g);
+    if (pend > 0) { const ticket = v.vendas > 0 ? v.faturamento / v.vendas : 0; const liq = v.faturamento > 0 ? (v.faturamento - taxa) / v.faturamento : 1; pendencia(g, pend, pend * ticket, pend * ticket * liq); pendentes += pend; }
   }
   const r = (n: number) => Math.round(n * 100) / 100;
-  const linhas = [...grupos.values()].map((g) => ({ ...g, faturamento: r(g.faturamento), anuncios: r(g.anuncios), operacao: r(g.operacao), vendas: Math.round(g.vendas) }))
-    .sort((a, b) => a.data.localeCompare(b.data) || a.produto.localeCompare(b.produto));
-  return { linhas, ignoradas, naoAprovadas };
+  const linhas = [...grupos.values()].map(({ pendentes: pn, pendValor, pendLiquido, ...g }) => ({
+    ...g, faturamento: r(g.faturamento), anuncios: r(g.anuncios), operacao: r(g.operacao), vendas: Math.round(g.vendas),
+    ...(pn ? { pendentes: pn, pendValor: r(pendValor ?? 0), pendLiquido: r(pendLiquido ?? 0) } : {}),
+  })).sort((a, b) => a.data.localeCompare(b.data) || a.produto.localeCompare(b.produto));
+  return { linhas, ignoradas, naoAprovadas, pendentes };
 }
 
 /**
@@ -164,6 +195,12 @@ export const chavesExistentes = (itens: { data: string; produto: string }[]) => 
 
 export type GastoDia = { data: string; anuncios: number; operacao: number; faturamento: number; vendas: number };
 export type ModoRateio = "principal" | "proporcional";
+/** How the day's ad spend is split among products, remembered between imports. */
+export const RATEIO_KEY = "painel-mkt-rateio-v1";
+/** Default: split by each product's revenue, so order bumps carry their share of the ads. */
+export function carregarRateio(raw: string | null): ModoRateio {
+  try { return JSON.parse(raw ?? "null") === "principal" ? "principal" : "proporcional"; } catch { return "proporcional"; }
+}
 
 /** Day totals from an ad-spend report (e.g. UTMify daily): product and status columns are not used. */
 export function gastosPorDia(tabela: string[][], inicio: number, mapa: MapaMkt): GastoDia[] {
@@ -230,6 +267,7 @@ export function somarLinhas(listas: LinhaImport[][]): LinhaImport[] {
     if (!g) { out.set(l.chave, { ...l }); continue; }
     g.faturamento = r(g.faturamento + l.faturamento); g.anuncios = r(g.anuncios + l.anuncios); g.operacao = r(g.operacao + l.operacao);
     g.vendas += l.vendas; g.linhas += l.linhas;
+    if (l.pendentes) { g.pendentes = (g.pendentes ?? 0) + l.pendentes; g.pendValor = r((g.pendValor ?? 0) + (l.pendValor ?? 0)); g.pendLiquido = r((g.pendLiquido ?? 0) + (l.pendLiquido ?? 0)); }
   }
   return [...out.values()].sort((a, b) => a.data.localeCompare(b.data) || a.produto.localeCompare(b.produto));
 }
