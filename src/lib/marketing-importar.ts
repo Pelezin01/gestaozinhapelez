@@ -30,16 +30,16 @@ const norm = (s: string) => s.replace(/([a-zà-ÿ])([A-ZÀ-Ý])/g, "$1 $2").repl
 
 // Tried in this order, each column used once: revenue before "vendas", so "Valor em vendas" is revenue.
 const PADROES: [CampoMkt, RegExp][] = [
-  ["data", /^data (de )?aprovacao|^approved (at|date)/],
+  ["data", /^data (de |da )?(aprovacao|confirmacao|pagamento)|^approved (at|date)|^paid at/],
   ["data", /^(data|dia|date|day)\b|inicio dos relatorios|reporting starts/],
   ["produto", /produto|product/],
   ["produto", /campanha|campaign/],
-  ["faturamento", /faturamento|receita|revenue|valor (de |em )?(conversao|venda|compra)|valor das? (vendas|compras)|purchases? (conversion )?value|conversion value|vendas? \(r\$|valor vendido/],
+  ["faturamento", /faturamento|receita|revenue|valor (de |em )?(conversao|venda|compra)|valor das? (vendas|compras)|purchases? (conversion )?value|conversion value|vendas? \(r\$|valor vendido|valor bruto|valor total|preco total|preco (do produto|da oferta|base)|total da (venda|compra)|valor da (venda|compra|transacao)|^total$/],
   ["anuncios", /valor usado|amount spent|gasto|investimento|investido|spend|anuncio|\bads?\b|trafego/],
   ["operacao", /operacao|operacional|^taxas?\b|^despesas?\b|operation/],
   ["vendas", /^(n(o|º|°)? de )?(vendas|compras|pedidos|resultados|purchases|results|conversoes|conversions|qtd|quantidade)$/],
   ["status", /^(status|situacao)( d[ao] (venda|transacao|compra|pagamento|pedido))?$/],
-  ["liquido", /^valor (da )?comissao$|liquido|^net\b|valor recebido|^comissao$|you receive/],
+  ["liquido", /^valor (da )?comissao$|liquido|^net\b|valor recebido|^comissao$|you receive|comissao do produtor|voce recebeu|minha comissao/],
 ];
 const IGNORAR = /lucro|profit|roas|margem|\bpor\b|per |cpa|cpc|cpm|ctr|custo por|cost per|retorno/;
 
@@ -202,3 +202,16 @@ export function conferirRelatorios(linhas: LinhaImport[], gastos: GastoDia[]) {
 
 /** A sales report has products or payment statuses; an ad-spend report has spend but no product. */
 export const pareceRelatorioDeVendas = (m: MapaMkt) => m.status >= 0 || m.produto >= 0;
+
+/** Joins the lines of several sales reports (other accounts or platforms): same day and product are summed. */
+export function somarLinhas(listas: LinhaImport[][]): LinhaImport[] {
+  const out = new Map<string, LinhaImport>();
+  const r = (n: number) => Math.round(n * 100) / 100;
+  for (const l of listas.flat()) {
+    const g = out.get(l.chave);
+    if (!g) { out.set(l.chave, { ...l }); continue; }
+    g.faturamento = r(g.faturamento + l.faturamento); g.anuncios = r(g.anuncios + l.anuncios); g.operacao = r(g.operacao + l.operacao);
+    g.vendas += l.vendas; g.linhas += l.linhas;
+  }
+  return [...out.values()].sort((a, b) => a.data.localeCompare(b.data) || a.produto.localeCompare(b.produto));
+}

@@ -3,11 +3,14 @@ import { FileUp } from "lucide-react";
 import { brl, cotacaoFmt, dinheiro, hojeLocal, r2 } from "@/lib/formatar";
 import { ehEstrangeira, MOEDAS, moedaDe, simboloDe } from "@/lib/account-balances";
 import { gravarExtra } from "@/lib/marketing-metricas";
-import { acharCabecalho, anunciosEmReais, CAMPOS, chavesExistentes, combinarGastos, conferirRelatorios, detectarMapaMkt, gastosPorDia, lerPlanilha, montarLinhas, pareceRelatorioDeVendas, type MapaMkt, type ModoRateio } from "@/lib/marketing-importar";
+import { acharCabecalho, anunciosEmReais, CAMPOS, chavesExistentes, combinarGastos, conferirRelatorios, detectarMapaMkt, gastosPorDia, lerPlanilha, montarLinhas, pareceRelatorioDeVendas, somarLinhas, type MapaMkt, type ModoRateio } from "@/lib/marketing-importar";
 import { ContasCtx, MercadoCtx } from "@/components/painel/contextos";
 import { ContaSelect } from "@/components/painel/contexto";
 import { Card } from "@/components/painel/ui";
 import { inp2, type Mkt } from "@/components/painel/tipos";
+
+/** An extra sales report (another account or platform) with its own columns. */
+type Fonte = { id: string; arquivo: string; tabela: string[][]; inicio: number; mapa: MapaMkt };
 
 type Props = {
   itens: Mkt[]; prods: string[];
@@ -44,6 +47,7 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
   const [inicio2, setInicio2] = useState(0);
   const [mapa2, setMapa2] = useState<MapaMkt | null>(null);
   const [modo, setModo] = useState<ModoRateio>("principal");
+  const [extras, setExtras] = useState<Fonte[]>([]);
   const [principalTxt, setPrincipal] = useState<string | null>(null);
 
   const cAds = contas.find((c) => c.id === contaAds) ?? contas.find((c) => c.id === contaAdsPadrao);
@@ -55,7 +59,17 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
   const existentes = useMemo(() => chavesExistentes(itens), [itens]);
   // Days that already have marketing entries for another product (e.g. the same sales from another report).
   const diasComLanc = useMemo(() => new Set(itens.map((i) => i.data)), [itens]);
-  const r = useMemo(() => (mapa ? montarLinhas(tabela, inicio, mapa, { produtoFixo: produtoFixo.trim(), dataFixa }) : { linhas: [], ignoradas: 0, naoAprovadas: 0 }), [tabela, inicio, mapa, produtoFixo, dataFixa]);
+  const r = useMemo(() => {
+    if (!mapa) return { linhas: [], ignoradas: 0, naoAprovadas: 0, porFonte: [] as number[] };
+    const op = { produtoFixo: produtoFixo.trim(), dataFixa };
+    const partes = [montarLinhas(tabela, inicio, mapa, op), ...extras.map((f) => montarLinhas(f.tabela, f.inicio, f.mapa, op))];
+    return {
+      linhas: somarLinhas(partes.map((x) => x.linhas)),
+      ignoradas: partes.reduce((s, x) => s + x.ignoradas, 0),
+      naoAprovadas: partes.reduce((s, x) => s + x.naoAprovadas, 0),
+      porFonte: partes.slice(1).map((x) => x.linhas.length),
+    };
+  }, [tabela, inicio, mapa, extras, produtoFixo, dataFixa]);
   const gastos = useMemo(() => (mapa2 ? gastosPorDia(tabela2, inicio2, mapa2) : null), [tabela2, inicio2, mapa2]);
   // Main product = the one that sold the most in the sales report (order bumps ride on it).
   const produtosVendas = useMemo(() => {
@@ -109,16 +123,18 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
       if (t.length < 2) throw new Error("Não encontrei linhas com dados nesse arquivo.");
       const ini = acharCabecalho(t);
       const m = detectarMapaMkt(t[ini] ?? []);
-      // Another sales report (e.g. another period) with the same columns: its rows join the first one.
+      // Another sales report (another account, platform or period), with its own columns. Rows identical to
+      // ones already loaded from a report with the same columns (the same file added twice) are dropped.
       if (pareceRelatorioDeVendas(m) && pareceRelatorioDeVendas(mapa)) {
-        const igual = (a: string[] = [], b: string[] = []) => a.join("|").toLowerCase() === b.join("|").toLowerCase();
-        if (!igual(t[ini], tabela[inicio])) throw new Error("Esse relatório de vendas tem colunas diferentes do primeiro. Exporte os dois no mesmo formato.");
-        const vistos = new Set(tabela.slice(inicio + 1).map((l) => l.join("|")));
+        const cab = (x: string[] = []) => x.join("|").toLowerCase();
+        const mesmas = [{ tabela, inicio }, ...extras].filter((f) => cab(f.tabela[f.inicio]) === cab(t[ini]));
+        const vistos = new Set(mesmas.flatMap((f) => f.tabela.slice(f.inicio + 1).map((l) => l.join("|"))));
         const novas = t.slice(ini + 1).filter((l) => !vistos.has(l.join("|")));
-        const junta = [...tabela, ...novas];
-        setTabela(junta); setArquivo(`${arquivo} + ${file.name}`);
-        const linhas = montarLinhas(junta, inicio, mapa, { produtoFixo: produtoFixo.trim(), dataFixa }).linhas;
-        setFora(new Set(linhas.filter((l) => existentes.has(l.chave)).map((l) => l.chave)));
+        if (!novas.length) throw new Error("Todas as vendas desse arquivo já foram adicionadas.");
+        const t2 = [...t.slice(0, ini + 1), ...novas];
+        setExtras((s) => [...s, { id: `${file.name}-${s.length}`, arquivo: file.name, tabela: t2, inicio: ini, mapa: m }]);
+        const ja = montarLinhas(t2, ini, m, { produtoFixo: produtoFixo.trim(), dataFixa }).linhas.filter((l) => existentes.has(l.chave)).map((l) => l.chave);
+        if (ja.length) setFora((s) => new Set([...s, ...ja]));
         return;
       }
       // Picked in the wrong order (ad report first, sales report second): swap them.
@@ -143,7 +159,8 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
   }
   // The same column picked for two fields is almost always a slip.
   const repetidas = mapa ? CAMPOS.filter((c) => mapa[c.id] >= 0 && CAMPOS.some((o) => o.id !== c.id && mapa[o.id] === mapa[c.id])).map((c) => c.nome) : [];
-  function cancelar() { setTabela([]); setMapa(null); setArquivo(""); setFora(new Set()); setTabela2([]); setMapa2(null); setArquivo2(""); setPrincipal(null); }
+  function cancelar() { setTabela([]); setMapa(null); setArquivo(""); setFora(new Set()); setTabela2([]); setMapa2(null); setArquivo2(""); setPrincipal(null); setExtras([]); }
+  const nomes = [arquivo, ...extras.map((f) => f.arquivo), ...(arquivo2 ? [arquivo2] : [])].join(" + ");
 
   async function importar() {
     if (!escolhidas.length) return;
@@ -155,7 +172,7 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
       const anuncios = adsReais(l.anuncios);
       return {
         data: l.data, produto: l.produto, faturamento: l.faturamento, anuncios, operacao: l.operacao, conta: contaFat,
-        obs: gravarExtra(`Importado de ${arquivo}${arquivo2 ? ` + ${arquivo2}` : ""}`, {
+        obs: gravarExtra(`Importado de ${nomes}`, {
           contaAds: anuncios > 0 && contaA && contaA !== contaFat ? contaA : undefined,
           ads: l.anuncios > 0 ? adsNaMoeda(l.anuncios) : undefined,
           cot: adsEstrangeiro && l.anuncios > 0 ? cot : undefined,
@@ -165,7 +182,7 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
     });
     const ok = await addVarios(linhas);
     setSalvando(false);
-    if (ok) { setFeito(`${linhas.length} lançamento(s) importado(s) de ${arquivo}${arquivo2 ? ` + ${arquivo2}` : ""}.`); cancelar(); }
+    if (ok) { setFeito(`${linhas.length} lançamento(s) importado(s) de ${nomes}.`); cancelar(); }
   }
 
   const alternar = (k: string) => setFora((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
@@ -199,6 +216,21 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
           {adsEstrangeiro && <label className="text-sm">Valores de anúncios no arquivo estão em<select value={arquivoEmReais ? "BRL" : "conta"} onChange={(e) => setArquivoEmReais(e.target.value === "BRL")} className={inp2}><option value="BRL">Reais (R$)</option><option value="conta">{MOEDAS.find((x) => x.id === moedaAds)?.nome ?? moedaAds} ({simboloDe(moedaAds)})</option></select></label>}
           {adsEstrangeiro && <label className="text-sm">Cotação (R$ por {simboloDe(moedaAds)} 1)<input type="number" min="0.0001" step="any" value={cotTxt ?? (cotSugerida ? String(+cotSugerida.toFixed(4)) : "")} onChange={(e) => setCotTxt(e.target.value)} className={inp2} /></label>}
         </div>
+        {extras.map((f, k) => <div key={f.id} className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
+          <p className="text-sm"><b>Outro relatório de vendas:</b> {f.arquivo} · {f.tabela.length - f.inicio - 1} venda(s)/linha(s) · {r.porFonte[k] ?? 0} dia(s)/produto(s)
+            <button type="button" onClick={() => setExtras((s) => s.filter((x) => x.id !== f.id))} className="ml-2 text-xs font-semibold text-muted-foreground underline hover:text-destructive">remover</button></p>
+          {!r.porFonte[k] && <p role="alert" className="text-xs text-destructive">Nenhuma venda aprovada com data e valor nesse arquivo. Confira as colunas dele abaixo.</p>}
+          <details className="text-sm" open={!r.porFonte[k]}>
+            <summary className="cursor-pointer text-xs font-semibold text-primary">Colunas deste arquivo</summary>
+            <div className="mt-2 grid gap-3 md:grid-cols-3">
+              {CAMPOS.filter((c) => c.id !== "anuncios").map((c) => <label key={c.id} className="text-sm">{c.nome}
+                <select aria-label={`Coluna de ${c.nome} (${f.arquivo})`} value={f.mapa[c.id]} onChange={(e) => setExtras((s) => s.map((x) => (x.id === f.id ? { ...x, mapa: { ...x.mapa, [c.id]: Number(e.target.value) } } : x)))} className={inp2}>
+                  <option value={-1}>— não tem no arquivo —</option>
+                  {(f.tabela[f.inicio] ?? []).map((h, i) => <option key={i} value={i}>{h || `Coluna ${i + 1}`}</option>)}
+                </select></label>)}
+            </div>
+          </details>
+        </div>)}
         {mapa2 ? <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3">
           <p className="text-sm"><b>Gastos com anúncios:</b> {arquivo2} <button type="button" onClick={tirarGastos} className="ml-2 text-xs font-semibold text-muted-foreground underline hover:text-destructive">remover</button></p>
           <p className="text-xs text-muted-foreground">Desse arquivo entram só os gastos (anúncios e despesas) de cada dia. Faturamento e vendas vêm do relatório de vendas, para não contar duas vezes.</p>
@@ -232,8 +264,8 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
           <span>{!pareceRelatorioDeVendas(mapa)
             ? <><b>Adicionar relatório da plataforma de vendas</b> <span className="text-muted-foreground">(opcional). As vendas, os produtos e as taxas passam a vir dele, e deste arquivo ficam só os gastos.</span></>
             : mapa2
-              ? <><b>Adicionar outro relatório de vendas</b> <span className="text-muted-foreground">(outro período, mesmas colunas). As vendas repetidas não contam duas vezes.</span></>
-              : <><b>Adicionar arquivo de gastos com anúncios</b> <span className="text-muted-foreground">(ex.: relatório diário da UTMify) ou outro relatório de vendas de outro período.</span></>}</span>
+              ? <><b>Adicionar outro relatório de vendas</b> <span className="text-muted-foreground">(outra conta, outra plataforma ou outro período). Cada um tem as próprias colunas; vendas repetidas não contam duas vezes.</span></>
+              : <><b>Adicionar arquivo de gastos com anúncios</b> <span className="text-muted-foreground">(ex.: relatório diário da UTMify) ou outro relatório de vendas (outra conta ou plataforma).</span></>}</span>
           <input type="file" accept=".csv,.txt,.xlsx,.xls" className="sr-only" aria-label="Segundo arquivo" onChange={(e) => { void abrirGastos(e.target.files?.[0]); e.target.value = ""; }} />
         </label>}
         {adsEstrangeiro && <p className="text-xs text-muted-foreground">{arquivoEmReais

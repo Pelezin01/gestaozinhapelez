@@ -105,3 +105,24 @@ describe("dois arquivos na tela", () => {
     expect(linhas.map((l) => [l.data, l.faturamento, l.anuncios, l.operacao])).toEqual([["2026-11-19", 100, 40, 10], ["2026-11-20", 300, 80, 30]]);
   });
 });
+
+describe("vários relatórios de vendas (contas e plataformas diferentes)", () => {
+  it("cada relatório usa as próprias colunas, soma as vendas e recusa o mesmo arquivo duas vezes", async () => {
+    const pp = "CodigoTransacao;DataAprovacao;Status;Produto;ValorVenda;ValorComissao\nA1;19/11/2026;Aprovado;Curso X;R$ 100,00;R$ 90,00";
+    const kiwi = "ID da venda;Status;Produto;Data de Pagamento;Preço base do produto;Valor líquido\nK1;paid;Curso X;19/11/2026;R$ 50,00;R$ 45,00\nK2;refunded;Curso X;19/11/2026;R$ 50,00;R$ 45,00\nK3;paid;Ebook Y;19/11/2026;R$ 20,00;R$ 18,00";
+    const addVarios = vi.fn(async () => true);
+    render(<MercadoCtx.Provider value={null}><ContasCtx.Provider value={contas}>
+      <ImportarMetricas itens={[]} prods={[]} addVarios={addVarios} addProd={vi.fn(async () => {})} />
+    </ContasCtx.Provider></MercadoCtx.Provider>);
+    fireEvent.change(screen.getByLabelText("Arquivo de métricas"), { target: { files: [arquivo(pp, "perfect-conta1.csv")] } });
+    await screen.findByText(/Confira de qual coluna/);
+    fireEvent.change(screen.getByLabelText("Segundo arquivo"), { target: { files: [arquivo(kiwi, "kiwify.csv")] } });
+    await screen.findByText(/Outro relatório de vendas:/);
+    fireEvent.change(screen.getByLabelText("Segundo arquivo"), { target: { files: [arquivo(pp, "perfect-conta1-de-novo.csv")] } });
+    expect(await screen.findByText("Todas as vendas desse arquivo já foram adicionadas.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Importar 2 dia(s)" }));
+    await waitFor(() => expect(addVarios).toHaveBeenCalled());
+    const linhas = (addVarios.mock.calls[0] as unknown as [{ produto: string; faturamento: number; operacao: number; obs: string }[]])[0];
+    expect(linhas.map((l) => [l.produto, l.faturamento, l.operacao, lerExtra(l.obs).extra.vendas])).toEqual([["Curso X", 150, 15, 2], ["Ebook Y", 20, 2, 1]]);
+  });
+});

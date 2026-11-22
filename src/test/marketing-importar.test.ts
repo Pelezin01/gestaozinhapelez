@@ -119,3 +119,18 @@ describe("vendas da plataforma + gastos da UTMify", () => {
     ]);
   });
 });
+
+describe("outras plataformas de vendas", () => {
+  it("reconhece colunas no estilo Kiwify", () => {
+    const m = detectarMapaMkt(["ID da venda", "Status", "Produto", "Cliente", "Data de Criação", "Data de Pagamento", "Preço base do produto", "Valor líquido"]);
+    expect(m).toMatchObject({ status: 1, produto: 2, data: 5, faturamento: 6, liquido: 7 });
+  });
+  it("reconhece colunas no estilo Hotmart", () => {
+    const m = detectarMapaMkt(["Transação", "Produto", "Data da Transação", "Data de Confirmação", "Status da Transação", "Preço Total", "Comissão do Produtor", "Comissão do Coprodutor"]);
+    expect(m).toMatchObject({ produto: 1, data: 3, status: 4, faturamento: 5, liquido: 6 });
+  });
+  it("PerfectPay continua usando ValorVenda, não ValorTotalVenda", () => {
+    const m = detectarMapaMkt(["CódigoTransação", "DataVenda", "DataAprovação", "Status", "Produto", "ValorVenda", "ValorComissão", "ValorTotalVenda"]);
+    expect(m).toMatchObject({ faturamento: 5, liquido: 6 });
+  });
+});
