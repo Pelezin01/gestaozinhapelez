@@ -11,6 +11,7 @@ function montar() {
     contas={[{ id: "c1", nome: "Caixa" }]} contaPadrao="c1" categorias={["Físico"]} tipos={[]} formas={["Pix"]} noPeriodo={() => true}
     onEditVenda={onEditVenda} onDelVenda={vi.fn()} onEditDespesa={vi.fn()} onDelDespesa={vi.fn()} onDelTransf={vi.fn()}
     clientes={["Ana", "Joao"]} onEditClienteFiado={onEditClienteFiado} />);
+  fireEvent.click(screen.getByRole("tab", { name: "Ver todas as transações" }));
   return { onEditVenda, onEditClienteFiado };
 }
 
@@ -37,5 +38,26 @@ describe("editar cliente em Transações", () => {
     fireEvent.change(screen.getByPlaceholderText("Buscar transações..."), { target: { value: "bia" } });
     expect(screen.queryByText("Camiseta")).toBeNull();
     expect(screen.getByText("Boné")).toBeTruthy();
+  });
+});
+
+describe("resumo de Transações", () => {
+  it("abre no resumo: total por produto (com anúncios do marketing) e despesas por categoria", () => {
+    render(<TransacoesTab vendas={[venda]} recebidas={[]} vendasMkt={[{ id: "m1", data: "2026-11-11", produto: "Curso X", categoria: "Marketing Digital", qtd: 1, preco: 300, custo: 0 }]}
+      despesas={[{ id: "d1", data: "2026-11-10", descricao: "Luz", tipo: "Contas", valor: 80 }, { id: "d2", data: "2026-11-11", descricao: "Água", tipo: "Contas", valor: 20 }]}
+      despMkt={[{ id: "m1a", data: "2026-11-11", descricao: "Anúncios · Curso X", tipo: "Anúncios (MKT)", valor: 120 }]} transf={[]}
+      contas={[{ id: "c1", nome: "Caixa" }]} contaPadrao="c1" categorias={["Físico"]} tipos={[]} formas={["Pix"]} noPeriodo={() => true}
+      onEditVenda={vi.fn()} onDelVenda={vi.fn()} onEditDespesa={vi.fn()} onDelDespesa={vi.fn()} onDelTransf={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Excluir transação" })).toBeNull();
+    const curso = screen.getByText("Curso X").closest("tr")!.textContent!.replace(/\s/g, " ");
+    expect(curso).toContain("R$ 300,00");
+    expect(curso).toContain("R$ 120,00");
+    expect(curso).toContain("R$ 180,00");
+    const camiseta = screen.getByText("Camiseta").closest("tr")!.textContent!.replace(/\s/g, " ");
+    expect(camiseta).toContain("R$ 100,00"); // 2 × 50
+    expect(camiseta).toContain("R$ 60,00"); // 100 − custo 40
+    const contas = screen.getByText("Contas").closest("tr")!.textContent!.replace(/\s/g, " ");
+    expect(contas).toContain("2");
+    expect(contas).toContain("R$ 100,00");
   });
 });

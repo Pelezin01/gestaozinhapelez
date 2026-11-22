@@ -11,7 +11,25 @@ type Conta = { id: string; nome: string };
 type Linha = {
   id: string; data: string; descricao: string; categoria: string; conta: string; valor: number; forma?: string | undefined;
   tipo: "receita" | "despesa" | "transferencia"; origem: "venda" | "despesa" | "transf" | "fiado" | "marketing"; qtd?: number; cliente?: string | undefined;
+  /** Product a line belongs to (sales, and marketing ads/operation of that product); `custo` = units × unit cost. */
+  produto?: string | undefined; custo?: number | undefined;
 };
+
+/** Summary of the filtered lines: per product (sales and their marketing costs) and expenses per category. */
+export function resumirTransacoes(linhas: { tipo: Linha["tipo"]; categoria: string; valor: number; qtd?: number | undefined; produto?: string | undefined; custo?: number | undefined }[]) {
+  const prod = new Map<string, { produto: string; qtd: number; entradas: number; custo: number; marketing: number }>();
+  const cat = new Map<string, { categoria: string; n: number; total: number }>();
+  const p = (nome: string) => { const x = prod.get(nome) ?? { produto: nome, qtd: 0, entradas: 0, custo: 0, marketing: 0 }; prod.set(nome, x); return x; };
+  for (const l of linhas) {
+    if (l.tipo === "receita") { const x = p(l.produto ?? l.categoria); x.qtd += l.qtd ?? 0; x.entradas += l.valor; x.custo += l.custo ?? 0; }
+    else if (l.tipo === "despesa" && l.produto) p(l.produto).marketing += l.valor;
+    else if (l.tipo === "despesa") { const x = cat.get(l.categoria) ?? { categoria: l.categoria, n: 0, total: 0 }; x.n++; x.total += l.valor; cat.set(l.categoria, x); }
+  }
+  return {
+    produtos: [...prod.values()].map((x) => ({ ...x, resultado: x.entradas - x.custo - x.marketing })).sort((a, b) => b.entradas - a.entradas || b.marketing - a.marketing),
+    despesas: [...cat.values()].sort((a, b) => b.total - a.total),
+  };
+}
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dataBR = (d: string) => d.split("-").reverse().join("/");
@@ -37,9 +55,11 @@ export function TransacoesTab(props: {
   const [editV, setEditV] = useState<TxVenda | null>(null);
   const [editD, setEditD] = useState<Despesa | null>(null);
   const [editF, setEditF] = useState<TxVenda | null>(null);
+  // Opens on the summary; the full list (where entries are edited) is one click away.
+  const [visao, setVisao] = useState<"resumo" | "todas">("resumo");
 
-  const v2l = (v: TxVenda, origem: Linha["origem"]): Linha => ({ id: v.id, data: v.data, descricao: v.obs ? `${v.produto} · ${v.obs}` : v.produto, categoria: v.categoria, conta: v.conta || props.contaPadrao, valor: v.qtd * v.preco, tipo: "receita", origem, qtd: v.qtd, forma: v.forma, cliente: v.cliente });
-  const d2l = (d: Despesa, origem: Linha["origem"]): Linha => ({ id: d.id, data: d.data, descricao: d.descricao, categoria: d.tipo, conta: d.conta || props.contaPadrao, valor: d.valor, tipo: "despesa", origem, forma: d.forma });
+  const v2l = (v: TxVenda, origem: Linha["origem"]): Linha => ({ id: v.id, data: v.data, descricao: v.obs ? `${v.produto} · ${v.obs}` : v.produto, categoria: v.categoria, conta: v.conta || props.contaPadrao, valor: v.qtd * v.preco, tipo: "receita", origem, qtd: v.qtd, forma: v.forma, cliente: v.cliente, produto: v.produto, custo: v.qtd * v.custo });
+  const d2l = (d: Despesa, origem: Linha["origem"]): Linha => ({ id: d.id, data: d.data, descricao: d.descricao, categoria: d.tipo, conta: d.conta || props.contaPadrao, valor: d.valor, tipo: "despesa", origem, forma: d.forma, produto: origem === "marketing" ? d.descricao.split(" · ").slice(1).join(" · ") || undefined : undefined });
   const todas: Linha[] = [
     ...props.vendas.map((v) => v2l(v, "venda")), ...props.recebidas.map((v) => v2l(v, "fiado")), ...props.vendasMkt.map((v) => v2l(v, "marketing")),
     ...props.despesas.map((d) => d2l(d, "despesa")), ...props.despMkt.map((d) => d2l(d, "marketing")),
@@ -72,7 +92,14 @@ export function TransacoesTab(props: {
 
   return (
     <div className="space-y-6">
-      <p className="text-sm text-muted-foreground">{lista.length} transações encontradas no período</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">{lista.length} transações encontradas no período</p>
+        <div role="tablist" aria-label="Visão" className="inline-flex rounded-lg border border-input p-0.5 text-sm">
+          {([["resumo", "Resumo"], ["todas", "Ver todas as transações"]] as const).map(([k, n]) => (
+            <button key={k} role="tab" aria-selected={visao === k} onClick={() => setVisao(k)} className={`rounded-md px-3 py-1.5 font-semibold ${visao === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>{n}</button>
+          ))}
+        </div>
+      </div>
       <section className="grid grid-cols-3 gap-2 sm:gap-4">
         <Resumo label="Entradas" valor={brl(entradas)} tom="text-primary" />
         <Resumo label="Saídas" valor={brl(saidas)} tom="text-destructive" />
@@ -95,7 +122,9 @@ export function TransacoesTab(props: {
         </select>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-border bg-card">
+      {visao === "resumo" && <ResumoTransacoes linhas={lista} transferencias={lista.filter((l) => l.tipo === "transferencia").length} onVerTodas={() => setVisao("todas")} />}
+
+      {visao === "todas" && <div className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead><tr className="border-b border-border bg-muted/50 text-left text-muted-foreground">
@@ -133,7 +162,7 @@ export function TransacoesTab(props: {
             </tbody>
           </table>
         </div>
-      </div>
+      </div>}
 
       <Dialog open={!!editV} onOpenChange={(o) => { if (!o) setEditV(null); }}>
         <DialogContent><DialogHeader><DialogTitle>Editar venda</DialogTitle></DialogHeader>
@@ -194,4 +223,40 @@ export function TransacoesTab(props: {
 
 function Resumo({ label, valor, tom }: { label: string; valor: string; tom: string }) {
   return <div className="rounded-xl border border-border bg-card p-3 sm:p-5"><p className="mb-1 text-xs text-muted-foreground">{label}</p><p className={`font-display text-sm sm:text-2xl font-bold ${tom}`}>{valor}</p></div>;
+}
+
+function ResumoTransacoes({ linhas, transferencias, onVerTodas }: { linhas: Parameters<typeof resumirTransacoes>[0]; transferencias: number; onVerTodas: () => void }) {
+  const { produtos, despesas } = resumirTransacoes(linhas);
+  const tom = (v: number) => (v >= 0 ? "text-primary" : "text-destructive");
+  const th = "px-4 py-3 font-medium";
+  const totD = despesas.reduce((s, d) => s + d.total, 0);
+  return (
+    <div className="space-y-6">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <p className="border-b border-border px-4 py-3 font-semibold">Por produto</p>
+        <div className="overflow-x-auto"><table className="w-full text-sm">
+          <thead><tr className="border-b border-border bg-muted/50 text-left text-muted-foreground"><th className={th}>Produto</th><th className={`${th} text-right`}>Qtd</th><th className={`${th} text-right`}>Entradas</th><th className={`${th} text-right`}>Custo</th><th className={`${th} text-right`}>Anúncios / operação</th><th className={`${th} text-right`}>Resultado</th></tr></thead>
+          <tbody>{produtos.length ? produtos.map((p) => <tr key={p.produto} className="border-b border-border last:border-0">
+            <td className="px-4 py-3 font-medium">{p.produto}</td>
+            <td className="px-4 py-3 text-right text-muted-foreground">{p.qtd ? Number(p.qtd.toFixed(2)) : "—"}</td>
+            <td className="px-4 py-3 text-right text-primary">{brl(p.entradas)}</td>
+            <td className="px-4 py-3 text-right text-muted-foreground">{p.custo ? brl(p.custo) : "—"}</td>
+            <td className="px-4 py-3 text-right text-muted-foreground">{p.marketing ? brl(p.marketing) : "—"}</td>
+            <td className={`px-4 py-3 text-right font-semibold ${tom(p.resultado)}`}>{brl(p.resultado)}</td>
+          </tr>) : <tr><td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">Nenhuma venda no período.</td></tr>}</tbody>
+        </table></div>
+      </div>
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <p className="border-b border-border px-4 py-3 font-semibold">Despesas por categoria</p>
+        <div className="overflow-x-auto"><table className="w-full text-sm">
+          <thead><tr className="border-b border-border bg-muted/50 text-left text-muted-foreground"><th className={th}>Categoria</th><th className={`${th} text-right`}>Lançamentos</th><th className={`${th} text-right`}>Total</th></tr></thead>
+          <tbody>{despesas.length ? <>{despesas.map((d) => <tr key={d.categoria} className="border-b border-border">
+            <td className="px-4 py-3 font-medium">{d.categoria}</td><td className="px-4 py-3 text-right text-muted-foreground">{d.n}</td><td className="px-4 py-3 text-right text-destructive">{brl(d.total)}</td>
+          </tr>)}<tr className="bg-muted/30"><td className="px-4 py-3 font-semibold">Total</td><td /><td className="px-4 py-3 text-right font-semibold text-destructive">{brl(totD)}</td></tr></>
+            : <tr><td colSpan={3} className="px-4 py-8 text-center text-muted-foreground">Nenhuma despesa fora do marketing no período.</td></tr>}</tbody>
+        </table></div>
+      </div>
+      <p className="text-xs text-muted-foreground">Anúncios e operação de marketing aparecem no produto a que pertencem. {transferencias ? `${transferencias} transferência(s) entre contas não entram no resumo (não são entrada nem saída). ` : ""}Para editar ou excluir um lançamento, <button type="button" onClick={onVerTodas} className="font-semibold text-primary underline">veja todas as transações</button>.</p>
+    </div>
+  );
 }

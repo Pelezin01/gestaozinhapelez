@@ -96,6 +96,7 @@ describe("painel completo", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Salvar transação" })); });
     expect(estoqueDe("p2")).toBe(3);
     await act(async () => { fireEvent.click(within(menu).getByRole("button", { name: nomeAba("Transações") })); });
+    await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "Ver todas as transações" })); });
     const venda = screen.getByText("Difusor").closest("tr")!;
     await act(async () => { fireEvent.click(within(venda).getByRole("button", { name: "Excluir transação" })); });
     expect(estoqueDe("p2")).toBe(4);
@@ -137,6 +138,7 @@ describe("painel completo", () => {
     expect(toasts.success).toHaveBeenLastCalledWith("Pagamento registrado", expect.anything());
 
     await act(async () => { fireEvent.click(within(menu).getByRole("button", { name: nomeAba("Transações") })); });
+    await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "Ver todas as transações" })); });
     const linha = screen.getByText("Conta de luz").closest("tr")!;
     await act(async () => { fireEvent.click(within(linha).getByRole("button", { name: "Excluir transação" })); });
     expect(fin().despesas.some((d) => d.descricao === "Conta de luz")).toBe(false);

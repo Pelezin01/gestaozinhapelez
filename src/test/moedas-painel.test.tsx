@@ -179,6 +179,7 @@ describe("contas em dólar no painel inteiro", () => {
 
     /* 9. Apagar a transferência leva a taxa junto. */
     await ir("Transações");
+    await clicar(screen.getByRole("tab", { name: "Ver todas as transações" }));
     const tr = screen.getByText(/Catira 2 → Kast \(marketing\)/).closest("tr")!;
     await clicar(within(tr).getByRole("button", { name: "Excluir transação" }));
     expect(salvo<{ transf: unknown[] }>("painel-contas-v1").transf).toEqual([]);
