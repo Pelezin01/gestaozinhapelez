@@ -88,3 +88,34 @@ describe("formatos reais de exportação", () => {
     expect(r.linhas).toEqual([{ chave: "2026-11-21|Curso X", data: "2026-11-21", produto: "Curso X", faturamento: 1100.75, anuncios: 1245.88, operacao: 10, vendas: 35, linhas: 1 }]);
   });
 });
+
+import { combinarGastos, conferirRelatorios, gastosPorDia, type LinhaImport } from "@/lib/marketing-importar";
+
+describe("vendas da plataforma + gastos da UTMify", () => {
+  const L = (data: string, produto: string, faturamento: number, operacao: number, vendas = 1): LinhaImport => ({ chave: `${data}|${produto}`, data, produto, faturamento, anuncios: 0, operacao, vendas, linhas: vendas });
+  const vendas = [L("2026-11-15", "Principal", 300, 30, 4), L("2026-11-15", "Bump", 100, 10, 2)];
+  const utm = lerCSV("Data;Vendas;Gastos;Despesas;Faturamento\n15/11/2026;6;R$ 200,00;R$ 0,00;R$ 360,00\n17/11/2026;0;R$ 50,00;R$ 0,00;R$ 0,00");
+  const gastos = gastosPorDia(utm, 0, detectarMapaMkt(utm[0]!));
+
+  it("do arquivo de gastos só entram os gastos; faturamento e vendas não somam de novo", () => {
+    const r = combinarGastos(vendas, gastos, { modo: "principal", principal: "Principal" });
+    expect(r.reduce((s, l) => s + l.faturamento, 0)).toBe(400);
+    expect(r.reduce((s, l) => s + l.vendas, 0)).toBe(6);
+    expect(r.find((l) => l.chave === "2026-11-15|Principal")!.anuncios).toBe(200);
+    expect(r.find((l) => l.chave === "2026-11-15|Bump")!.anuncios).toBe(0);
+    expect(r.find((l) => l.chave === "2026-11-17|Principal")).toMatchObject({ faturamento: 0, anuncios: 50, linhas: 0 });
+  });
+
+  it("rateio proporcional ao faturamento fecha no centavo", () => {
+    const r = combinarGastos(vendas, [{ data: "2026-11-15", anuncios: 100.01, operacao: 0, faturamento: 0, vendas: 0 }], { modo: "proporcional", principal: "Principal" });
+    expect(r.find((l) => l.produto === "Bump")!.anuncios).toBe(25);
+    expect(r.find((l) => l.produto === "Principal")!.anuncios).toBe(75.01);
+  });
+
+  it("conferência compara o líquido das vendas com o faturamento da UTMify", () => {
+    expect(conferirRelatorios(vendas, gastos)).toEqual([
+      { data: "2026-11-15", liquido: 360, outro: 360, diferenca: 0 },
+      { data: "2026-11-17", liquido: 0, outro: 0, diferenca: 0 },
+    ]);
+  });
+});

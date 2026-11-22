@@ -81,3 +81,27 @@ describe("arquivo sem coluna de produto", () => {
     expect(screen.getByRole("button", { name: /Importar 1 dia/ })).toBeTruthy();
   });
 });
+
+describe("dois arquivos na tela", () => {
+  const vendasCSV = "Codigo;DataAprovacao;Status;Produto;ValorVenda;ValorComissao\nA1;19/11/2026;Aprovado;Curso X;R$ 100,00;R$ 90,00";
+  const utmCSV = "Data;Vendas;Gastos;Despesas;Faturamento\n19/11/2026;1;R$ 40,00;R$ 0,00;R$ 90,00\n20/11/2026;3;R$ 80,00;R$ 0,00;R$ 270,00";
+
+  it("junta vendas e gastos, deixa desmarcado o dia sem relatório de vendas e aceita um segundo relatório de vendas", async () => {
+    const addVarios = vi.fn(async () => true);
+    render(<MercadoCtx.Provider value={null}><ContasCtx.Provider value={contas}>
+      <ImportarMetricas itens={[]} prods={[]} addVarios={addVarios} addProd={vi.fn(async () => {})} />
+    </ContasCtx.Provider></MercadoCtx.Provider>);
+    fireEvent.change(screen.getByLabelText("Arquivo de métricas"), { target: { files: [arquivo(vendasCSV, "vendas.csv")] } });
+    await screen.findByText(/Confira de qual coluna/);
+    fireEvent.change(screen.getByLabelText("Segundo arquivo"), { target: { files: [arquivo(utmCSV, "utmify.csv")] } });
+    expect(await screen.findByText(/O relatório de vendas não tem 20\/11\/2026/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Importar 1 dia(s)" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Segundo arquivo"), { target: { files: [arquivo(vendasCSV.split("\n")[0] + "\nA2;20/11/2026;Aprovado;Curso X;R$ 300,00;R$ 270,00\nA1;19/11/2026;Aprovado;Curso X;R$ 100,00;R$ 90,00", "vendas2.csv")] } });
+    await screen.findByRole("button", { name: "Importar 2 dia(s)" });
+    expect(screen.queryByText(/O relatório de vendas não tem/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Importar 2 dia(s)" }));
+    await waitFor(() => expect(addVarios).toHaveBeenCalled());
+    const linhas = (addVarios.mock.calls[0] as unknown as [{ data: string; faturamento: number; anuncios: number; operacao: number }[]])[0];
+    expect(linhas.map((l) => [l.data, l.faturamento, l.anuncios, l.operacao])).toEqual([["2026-11-19", 100, 40, 10], ["2026-11-20", 300, 80, 30]]);
+  });
+});

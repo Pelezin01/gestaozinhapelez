@@ -141,3 +141,64 @@ export function anunciosEmReais(tabela: string[][], inicio: number, coluna: numb
 
 /** Day+product pairs already registered, so a re-imported file does not count twice. */
 export const chavesExistentes = (itens: { data: string; produto: string }[]) => new Set(itens.map((i) => `${i.data}|${i.produto}`));
+
+/* ---------- two files: sales report (per product) + ad-spend report (per day) ---------- */
+
+export type GastoDia = { data: string; anuncios: number; operacao: number; faturamento: number; vendas: number };
+export type ModoRateio = "principal" | "proporcional";
+
+/** Day totals from an ad-spend report (e.g. UTMify daily): product and status columns are not used. */
+export function gastosPorDia(tabela: string[][], inicio: number, mapa: MapaMkt): GastoDia[] {
+  const m: MapaMkt = { ...mapa, produto: -1, status: -1, liquido: -1 };
+  return montarLinhas(tabela, inicio, m, { produtoFixo: "·", dataFixa: "" }).linhas
+    .map(({ data, anuncios, operacao, faturamento, vendas }) => ({ data, anuncios, operacao, faturamento, vendas }));
+}
+
+/**
+ * Adds each day's ad spend (and extra expenses) to the sales lines. Revenue and sales come only from the
+ * sales report, so nothing counts twice. "principal": the day's spend goes to one product (order bumps sell
+ * with it); "proporcional": split by each product's revenue that day. A day with spend but no sales becomes
+ * a row of the main product with zero revenue.
+ */
+export function combinarGastos(linhas: LinhaImport[], gastos: GastoDia[], op: { modo: ModoRateio; principal: string }): LinhaImport[] {
+  const out = new Map(linhas.map((l) => [l.chave, { ...l }]));
+  const r = (n: number) => Math.round(n * 100) / 100;
+  for (const g of gastos) {
+    if (!(g.anuncios || g.operacao)) continue;
+    const doDia = [...out.values()].filter((l) => l.data === g.data && l.faturamento > 0);
+    const totalFat = doDia.reduce((s, l) => s + l.faturamento, 0);
+    if (op.modo === "proporcional" && totalFat > 0) {
+      let restoA = g.anuncios, restoO = g.operacao;
+      doDia.sort((a, b) => a.faturamento - b.faturamento).forEach((l, i, arr) => {
+        const ultimo = i === arr.length - 1; // the biggest takes the rounding cents
+        const a = ultimo ? r(restoA) : r((g.anuncios * l.faturamento) / totalFat);
+        const o = ultimo ? r(restoO) : r((g.operacao * l.faturamento) / totalFat);
+        l.anuncios = r(l.anuncios + a); l.operacao = r(l.operacao + o);
+        restoA -= a; restoO -= o;
+      });
+      continue;
+    }
+    const chave = `${g.data}|${op.principal}`;
+    const l = out.get(chave) ?? { chave, data: g.data, produto: op.principal, faturamento: 0, anuncios: 0, operacao: 0, vendas: 0, linhas: 0 };
+    l.anuncios = r(l.anuncios + g.anuncios); l.operacao = r(l.operacao + g.operacao);
+    out.set(chave, l);
+  }
+  return [...out.values()].sort((a, b) => a.data.localeCompare(b.data) || a.produto.localeCompare(b.produto));
+}
+
+/**
+ * Day-by-day check between the two reports: net that reached you per the sales report (revenue − fees)
+ * versus the revenue the ad-spend report shows (UTMify shows net revenue). Days in either report appear.
+ */
+export function conferirRelatorios(linhas: LinhaImport[], gastos: GastoDia[]) {
+  const dias = new Map<string, { data: string; liquido: number; outro: number }>();
+  const dia = (d: string) => { const x = dias.get(d) ?? { data: d, liquido: 0, outro: 0 }; dias.set(d, x); return x; };
+  for (const l of linhas) dia(l.data).liquido += l.faturamento - l.operacao;
+  for (const g of gastos) if (g.faturamento || g.anuncios) dia(g.data).outro += g.faturamento;
+  const r = (n: number) => Math.round(n * 100) / 100;
+  return [...dias.values()].map((x) => ({ data: x.data, liquido: r(x.liquido), outro: r(x.outro), diferenca: r(x.liquido - x.outro) }))
+    .sort((a, b) => a.data.localeCompare(b.data));
+}
+
+/** A sales report has products or payment statuses; an ad-spend report has spend but no product. */
+export const pareceRelatorioDeVendas = (m: MapaMkt) => m.status >= 0 || m.produto >= 0;
