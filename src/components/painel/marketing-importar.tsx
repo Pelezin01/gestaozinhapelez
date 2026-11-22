@@ -23,7 +23,10 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
   const [tabela, setTabela] = useState<string[][]>([]);
   const [inicio, setInicio] = useState(0);
   const [mapa, setMapa] = useState<MapaMkt | null>(null);
-  const [produtoFixo, setProdutoFixo] = useState(prods[0] ?? "");
+  // Products load after the screen opens: until one is typed, the first marketing product is used.
+  const [produtoTxt, setProdutoFixo] = useState<string | null>(null);
+  const produtoFixo = produtoTxt ?? prods[0] ?? "";
+  const semProduto = !!mapa && mapa.produto < 0 && !produtoFixo.trim();
   const [dataFixa, setDataFixa] = useState(hojeLocal());
   const [contaFat, setContaFat] = useState(contas[0]?.id ?? "");
   const contaAdsPadrao = (contas.find(ehEstrangeira) ?? contas[0])?.id ?? "";
@@ -130,7 +133,7 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
         <div className="grid gap-3 md:grid-cols-3">
           {CAMPOS.map((c) => <label key={c.id} className="text-sm">{c.nome}{colSelect(c.id)}</label>)}
           {mapa.produto < 0 && <label className="text-sm">Produto de todas as linhas
-            <input list="mkt-imp-prods" value={produtoFixo} onChange={(e) => setProdutoFixo(e.target.value)} required className={inp2} />
+            <input list="mkt-imp-prods" value={produtoFixo} onChange={(e) => setProdutoFixo(e.target.value)} required placeholder="Ex.: ZapLens" aria-invalid={semProduto} className={`${inp2} ${semProduto ? "border-destructive" : ""}`} />
             <datalist id="mkt-imp-prods">{prods.map((p) => <option key={p} value={p} />)}</datalist></label>}
           {mapa.data < 0 && <label className="text-sm">Data de todas as linhas<input type="date" value={dataFixa} onChange={(e) => setDataFixa(e.target.value)} className={inp2} /></label>}
           <label className="text-sm">Faturamento entra na conta<ContaSelect value={contaFat} onChange={setContaFat} /></label>
@@ -160,13 +163,13 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd }: Props) {
               </tr>;
             })}</tbody>
           </table>
-        </div> : <p className="text-sm text-destructive">Nenhuma linha com data e valores. Confira as colunas acima{mapa.produto < 0 ? " e o produto" : ""}.</p>}
+        </div> : <p className="text-sm text-destructive">{semProduto ? "Digite o produto em \"Produto de todas as linhas\": o arquivo não tem coluna de produto e cada dia precisa de um." : "Nenhuma linha com data e valores. Confira as colunas acima."}</p>}
         {escolhidas.some((l) => !existentes.has(l.chave) && diasComLanc.has(l.data)) && <p className="rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-xs text-accent">Alguns dias já têm lançamentos de marketing com outro produto. Se forem as mesmas vendas vindas de outro relatório (ex.: plataforma de vendas e UTMify), o faturamento vai contar duas vezes: desmarque esses dias.</p>}
         {repetidas.length > 0 && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">A mesma coluna está em mais de um campo ({repetidas.join(", ")}). Cada coluna deve ir para um campo só; os que o arquivo não tem ficam em "— não tem no arquivo —".</p>}
         {mapa.status >= 0 && !r.linhas.length && r.naoAprovadas > 0 && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">Todas as linhas foram descartadas pelo campo "Status da venda": a coluna "{cabecalho[mapa.status]}" não tem vendas aprovadas. Se o arquivo não tem uma coluna de status (como o relatório diário da UTMify), escolha "— não tem no arquivo —".</p>}
         {r.naoAprovadas > 0 && !!r.linhas.length && <p className="text-xs text-muted-foreground">{r.naoAprovadas} venda(s) não aprovada(s) ficaram de fora (aguardando pagamento, recusada, reembolsada…).</p>}
         {mapa.liquido >= 0 && mapa.faturamento >= 0 && <p className="text-xs text-muted-foreground">A diferença entre o valor da venda e o valor líquido recebido entra como gasto de operação (taxa da plataforma).</p>}
-        {r.ignoradas > 0 && <p className="text-xs text-muted-foreground">{r.ignoradas} linha(s) sem data ou sem valores foram ignoradas (totais, títulos, linhas vazias).</p>}
+        {r.ignoradas > 0 && !semProduto && <p className="text-xs text-muted-foreground">{r.ignoradas} linha(s) sem data ou sem valores foram ignoradas (totais, títulos, linhas vazias).</p>}
         {novosProdutos.length > 0 && <p className="text-xs text-muted-foreground">Produtos novos que serão cadastrados: {novosProdutos.join(", ")}.</p>}
         {escolhidas.length > 0 && <p className="text-sm">Vão entrar <b>{escolhidas.length}</b> dia(s): faturamento <b className="text-primary">{brl(tot.f)}</b> · anúncios <b>{fmtAds(tot.a)}{adsEstrangeiro && cot ? ` a R$ ${cotacaoFmt(cot)}` : ""}</b> · operação <b>{brl(tot.o)}</b> · lucro <b className={lucro >= 0 ? "text-primary" : "text-destructive"}>{brl(lucro)}</b></p>}
         {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}

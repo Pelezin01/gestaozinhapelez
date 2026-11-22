@@ -69,3 +69,15 @@ describe("colunas trocadas por engano", () => {
     expect(screen.getByRole("button", { name: /Importar 1 dia/ })).toBeTruthy();
   });
 });
+
+describe("arquivo sem coluna de produto", () => {
+  it("sem produtos cadastrados pede o produto e libera a importação ao digitar", async () => {
+    render(<MercadoCtx.Provider value={null}><ContasCtx.Provider value={contas}>
+      <ImportarMetricas itens={[]} prods={[]} addVarios={vi.fn(async () => true)} addProd={vi.fn(async () => {})} />
+    </ContasCtx.Provider></MercadoCtx.Provider>);
+    fireEvent.change(screen.getByLabelText("Arquivo de métricas"), { target: { files: [arquivo("Data;Gastos;Faturamento\n21/11/2026;R$ 100,00;R$ 300,00")] } });
+    expect(await screen.findByText(/Digite o produto em "Produto de todas as linhas"/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Produto de todas as linhas"), { target: { value: "ZapLens" } });
+    expect(screen.getByRole("button", { name: /Importar 1 dia/ })).toBeTruthy();
+  });
+});
