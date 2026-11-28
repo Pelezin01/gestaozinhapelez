@@ -164,3 +164,17 @@ describe("sugestões automáticas", () => {
     expect(onLancar).toHaveBeenCalledWith({ id: "i2", data: "2026-11-12", descricao: "PIX RECEBIDO MARIA SOUZA", valor: 1000 }, "it", CAPITAL);
   });
 });
+
+describe("extratos em inglês (carteiras digitais)", () => {
+  it("lê data com mês escrito e colunas Money In / Money Out, sem confundir com o saldo", () => {
+    const csv = "\uFEFFDate,Description,Money In (USDc),Money Out (USDc),Balance (USDc)\n05 Nov 2026,Received,67.95,,67.95\n05 Nov 2026,Card Fee,,,67.95\n16 Nov 2026,FACEBK *ABC123,,108.32,2.99\n";
+    expect(linhasDoArquivo(null, lerCSV(csv)).map((l) => [l.data, l.descricao, l.valor])).toEqual([["2026-11-05", "Received", 67.95], ["2026-11-16", "FACEBK *ABC123", -108.32]]);
+  });
+  it("outros jeitos de escrever o mês", async () => {
+    const { dataBR } = await import("@/lib/conciliacao");
+    expect(dataBR("5 de fev. de 2026")).toBe("2026-02-05");
+    expect(dataBR("12/out/26")).toBe("2026-10-12");
+    expect(dataBR("Dec 03, 2026")).toBe("2026-12-03");
+    expect(dataBR("Received")).toBe("");
+  });
+});

@@ -51,7 +51,7 @@ export function linhasDoArquivo(txt: string | null, tabela: string[][] | null): 
   if (txt && /<STMTTRN>/i.test(txt)) return lerOFX(txt);
   if (!tabela?.length) return [];
   // Exports often start with a title or account details: the header is the first row that names the columns.
-  const i = tabela.findIndex((l) => l.some((c) => /^\s*data\b|^date/i.test(c)) && l.some((c) => /valor|amount|cr[eé]dito|d[eé]bito|entrada|sa[ií]da/i.test(c)));
+  const i = tabela.findIndex((l) => l.some((c) => /^\s*data\b|^date/i.test(c)) && l.some((c) => /valor|amount|cr[eé]dito|d[eé]bito|entrada|sa[ií]da|money in|money out/i.test(c)));
   const t = i > 0 ? tabela.slice(i) : tabela;
   const { mapa, temCabecalho } = detectarColunas(t);
   return linhasDoCSV(t, mapa, temCabecalho).filter((l) => !/^\s*(saldo|sdo)\b/i.test(l.descricao));

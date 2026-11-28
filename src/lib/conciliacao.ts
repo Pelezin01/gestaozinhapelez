@@ -42,8 +42,16 @@ export function dataBR(txt: string): string {
   if (m) { const y = m[3]!.length === 2 ? "20" + m[3] : m[3]!; return `${y}-${m[2]!.padStart(2, "0")}-${m[1]!.padStart(2, "0")}`; }
   m = t.match(/^(\d{4})(\d{2})(\d{2})/);
   if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  // Month written out, as in foreign or digital bank exports: "05 Nov 2026", "5 de nov. de 2026", "05/fev/26", "Nov 05, 2026".
+  const mes = (nome: string) => MESES.findIndex((ms) => ms.some((x) => nome.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").startsWith(x))) + 1;
+  m = t.match(/^(\d{1,2})(?:\s+de)?[\s/.-]+([a-zA-ZçÇ]{3,})\.?(?:\s+de)?[\s/.,-]+(\d{2,4})/);
+  let dia = m?.[1], nm = m?.[2], ano = m?.[3];
+  if (!m) { const n = t.match(/^([a-zA-Z]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})/); dia = n?.[2]; nm = n?.[1]; ano = n?.[3]; }
+  if (dia && nm && ano && mes(nm) > 0) return `${ano.length === 2 ? "20" + ano : ano}-${String(mes(nm)).padStart(2, "0")}-${dia.padStart(2, "0")}`;
   return "";
 }
+/** Month names (Portuguese and English) by their first letters, January first. */
+const MESES = [["jan"], ["fev", "feb"], ["mar"], ["abr", "apr"], ["mai", "may"], ["jun"], ["jul"], ["ago", "aug"], ["set", "sep"], ["out", "oct"], ["nov"], ["dez", "dec"]];
 
 const tag = (bloco: string, nome: string) => bloco.match(new RegExp(`<${nome}>([^<\\r\\n]*)`, "i"))?.[1]?.trim() ?? "";
 const hash = (s: string) => { let h = 0; for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
@@ -92,7 +100,7 @@ export function detectarColunas(tabela: string[][]): { mapa: MapaColunas; temCab
     const data = achar(/^data|date/);
     const descricao = achar(/descri|historico|lancamento|memo|detalhe/);
     const valor = achar(/^valor|amount|quantia|montante/);
-    const credito = achar(/credito|entrada/), debito = achar(/debito|saida/);
+    const credito = achar(/credito|entrada|money in|inflow|deposit|^in|^credit/), debito = achar(/debito|saida|money out|outflow|withdraw|^out|^debit/);
     return { temCabecalho, mapa: { data: Math.max(0, data), descricao: descricao >= 0 ? descricao : 1, valor: valor >= 0 ? valor : 2, ...(valor < 0 && credito >= 0 ? { credito } : {}), ...(valor < 0 && debito >= 0 ? { debito } : {}) } };
   }
   const linha = tabela[0] ?? [];
