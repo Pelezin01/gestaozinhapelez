@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { analisarExtrato, CAPITAL, chaveDescricao, valoresDoExtrato, juntarExtrato, linhasDoArquivo, totaisExtrato } from "@/lib/extrato";
+import { analisarExtrato, CAPITAL, chaveDescricao, ehDeMeusNomes, separarNomes, sugerirTransferencias, valoresDoExtrato, juntarExtrato, linhasDoArquivo, totaisExtrato } from "@/lib/extrato";
 import { lerCSV, type LinhaExtrato } from "@/lib/conciliacao";
 import { ExtratoBanco } from "@/components/painel/extrato";
 import { CatsCtx } from "@/components/painel/contextos";
@@ -78,7 +78,7 @@ describe("extrato do banco (tela)", () => {
       const [inicioEm, setInicioEm] = useState<string | undefined>();
       const resumo = [{ conta: { id: "nu", nome: "Nubank", tipo: "Banco", inicial: 0, inicioEm }, movimentos: movs, entrou: 0, saiu: 0, saldo: 0, saldoBRL: 0, pendente: 0, nPendentes: 0 }] as unknown as ResumoConta[];
       const onLancar = vi.fn((l: LinhaExtrato, conta: string) => { lancados.push(l); setMovs((m) => [...m, { id: "m" + l.id, conta, data: l.data, nome: l.descricao, valor: l.valor }]); return "m" + l.id; });
-      return <CatsCtx.Provider value={{ receitas: ["Serviço"], despesas: ["Aluguel", "Alimentação"] }}><ExtratoBanco resumo={resumo} onLancar={onLancar} onInicioEm={(_, d) => setInicioEm(d)} /></CatsCtx.Provider>;
+      return <CatsCtx.Provider value={{ receitas: ["Serviço"], despesas: ["Aluguel", "Alimentação"] }}><ExtratoBanco resumo={resumo} onLancar={onLancar} onInicioEm={(_, d) => setInicioEm(d)} onTransferir={() => "t"} /></CatsCtx.Provider>;
     }
     render(<Tela />);
     await screen.findByText("Para onde foi o dinheiro");
@@ -111,5 +111,56 @@ describe("extrato do banco (tela)", () => {
     fireEvent.change(screen.getByLabelText("Data do saldo inicial"), { target: { value: "2026-11-06" } });
     await waitFor(() => expect(screen.getByRole("tab", { name: "Antes do saldo inicial (1)" })).toBeTruthy());
     expect(screen.getByRole("tab", { name: "Faltam no painel (0)" })).toBeTruthy();
+  });
+});
+
+describe("sugestões automáticas", () => {
+  it("reconhece nomes seus (palavras em qualquer ordem, sem acento) e CPF/CNPJ", () => {
+    const nomes = separarNomes("Maria Souza; Minha Empresa Ltda, 12.345.678/0001-90");
+    expect(nomes).toEqual(["Maria Souza", "Minha Empresa Ltda", "12.345.678/0001-90"]);
+    expect(ehDeMeusNomes("PIX RECEBIDO - SOUZA MARIA 123.456.789-00", nomes)).toBe(true);
+    expect(ehDeMeusNomes("TED 12345678000190 MINHA EMP", nomes)).toBe(true);
+    expect(ehDeMeusNomes("PIX RECEBIDO MARIA OLIVEIRA", nomes)).toBe(false);
+    const ls = [{ id: "a", data: "2026-11-03", descricao: "PIX RECEBIDO MARIA SOUZA", valor: 500 }, { id: "b", data: "2026-11-03", descricao: "PIX ENVIADO MARIA SOUZA", valor: -50 }, { id: "c", data: "2026-11-03", descricao: "PIX RECEBIDO MARIA SOUZA", valor: 80, categoria: "Serviço" }];
+    const v = analisarExtrato(ls, [], {}, undefined, nomes);
+    expect(v.map((l) => l.categoriaFinal)).toEqual([CAPITAL, undefined, "Serviço"]);
+    expect(v[0]!.sugeridoCapital).toBe(true);
+  });
+
+  it("acha a transferência entre duas contas suas (valor oposto, até 1 dia)", () => {
+    const ex = {
+      nu: [{ id: "n1", data: "2026-11-10", descricao: "PIX ENVIADO", valor: -300 }, { id: "n2", data: "2026-11-10", descricao: "PIX ENVIADO", valor: -300 }, { id: "n3", data: "2026-11-15", descricao: "x", valor: -99 }],
+      it: [{ id: "i1", data: "2026-11-11", descricao: "PIX RECEBIDO", valor: 300 }, { id: "i2", data: "2026-11-20", descricao: "y", valor: 99 }],
+    };
+    expect([...sugerirTransferencias("nu", ex)]).toEqual([["n1", { conta: "it", linha: "i1" }]]);
+    expect([...sugerirTransferencias("it", ex)]).toEqual([["i1", { conta: "nu", linha: "n1" }]]);
+    expect(sugerirTransferencias("nu", { ...ex, it: [{ ...ex.it[0]!, lancado: "v1" }] }).size).toBe(0);
+  });
+
+  it("na tela: registra a transferência e liga as linhas das duas contas; nome seu vira entrada de capital", async () => {
+    localStorage.setItem("painel-extratos-v1", JSON.stringify({
+      nu: [{ id: "n1", data: "2026-11-10", descricao: "PIX ENVIADO ITAU", valor: -300 }],
+      it: [{ id: "i1", data: "2026-11-10", descricao: "PIX RECEBIDO NUBANK", valor: 300 }, { id: "i2", data: "2026-11-12", descricao: "PIX RECEBIDO MARIA SOUZA", valor: 1000 }],
+    }));
+    localStorage.setItem("painel-extrato-meus-nomes-v1", JSON.stringify(["Maria Souza"]));
+    localStorage.removeItem("painel-extrato-regras-v1");
+    const onTransferir = vi.fn(() => "T1");
+    const onLancar = vi.fn(() => "apt1");
+    const resumo = ["nu", "it"].map((id) => ({ conta: { id, nome: id === "nu" ? "Nubank" : "Itaú", tipo: "Banco", inicial: 0 }, movimentos: [], entrou: 0, saiu: 0, saldo: 0, saldoBRL: 0, pendente: 0, nPendentes: 0 })) as unknown as ResumoConta[];
+    render(<CatsCtx.Provider value={{ receitas: ["Serviço"], despesas: ["Aluguel"] }}><ExtratoBanco resumo={resumo} onLancar={onLancar} onInicioEm={() => {}} onTransferir={onTransferir} /></CatsCtx.Provider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Transferência para Itaú" }));
+    expect(onTransferir).toHaveBeenCalledWith({ data: "2026-11-10", de: "nu", para: "it", valor: 300 });
+    await waitFor(() => {
+      const salvo = JSON.parse(localStorage.getItem("painel-extratos-v1")!);
+      expect(salvo.nu[0].lancado).toBe("T1s");
+      expect(salvo.it.find((l: { id: string }) => l.id === "i1").lancado).toBe("T1e");
+    });
+    fireEvent.change(screen.getByLabelText("Conta"), { target: { value: "it" } });
+    expect(screen.queryByRole("button", { name: /Transferência de/ })).toBeNull();
+    const linha = (await screen.findByDisplayValue("PIX RECEBIDO MARIA SOUZA")).closest("tr")!;
+    expect((within(linha).getByRole("combobox") as HTMLSelectElement).value).toBe(CAPITAL);
+    expect(linha.textContent).toContain("veio de um nome seu");
+    fireEvent.click(within(linha).getByRole("button", { name: "Lançar" }));
+    expect(onLancar).toHaveBeenCalledWith({ id: "i2", data: "2026-11-12", descricao: "PIX RECEBIDO MARIA SOUZA", valor: 1000 }, "it", CAPITAL);
   });
 });

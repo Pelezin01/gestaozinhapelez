@@ -125,7 +125,7 @@ export function ContasTab({ contas, setContas, transf, setTransf, despesas, resu
           <p className="mt-2 text-xs text-muted-foreground">Transferências mudam só o saldo das contas — não contam como receita nem despesa. Entre moedas diferentes, cada conta recebe o valor na sua moeda.</p>
         </Card>
       </div>
-      <ExtratoBanco resumo={resumo} onLancar={onLancarExtrato} onInicioEm={(cid, data) => setContas((s) => s.map((x) => (x.id === cid ? { ...x, inicioEm: data } : x)))} />
+      <ExtratoBanco resumo={resumo} onLancar={onLancarExtrato} onTransferir={(t) => { const tid = uid(); setTransf((s) => [...s, { id: tid, ...t }]); return tid; }} onInicioEm={(cid, data) => setContas((s) => s.map((x) => (x.id === cid ? { ...x, inicioEm: data } : x)))} />
       <AportesSecao itens={aportes} setItens={setAportes} />
       <section aria-labelledby="retiradas-titulo" className="space-y-4 border-t border-border pt-6">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">

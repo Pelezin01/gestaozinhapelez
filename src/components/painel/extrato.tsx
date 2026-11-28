@@ -3,9 +3,9 @@ import { FileUp, Plus, Trash2 } from "lucide-react";
 import { brl, dataBR } from "@/lib/formatar";
 import { decodificar, lerCSV, type LinhaExtrato } from "@/lib/conciliacao";
 import { lerPlanilha } from "@/lib/marketing-importar";
-import type { ResumoConta } from "@/lib/account-balances";
+import { moedaDe, type ResumoConta } from "@/lib/account-balances";
 import {
-  analisarExtrato, CAPITAL, carregarExtratos, carregarRegras, chaveDescricao, EXTRATOS_KEY, juntarExtrato, linhasDoArquivo, REGRAS_EXTRATO_KEY, totaisExtrato,
+  analisarExtrato, CAPITAL, carregarExtratos, carregarMeusNomes, MEUS_NOMES_KEY, separarNomes, sugerirTransferencias, carregarRegras, chaveDescricao, EXTRATOS_KEY, juntarExtrato, linhasDoArquivo, REGRAS_EXTRATO_KEY, totaisExtrato,
   type Extratos, type LinhaSalva, type LinhaVista, type RegrasExtrato,
 } from "@/lib/extrato";
 import { usePersistente } from "@/hooks/usePersistente";
@@ -18,10 +18,13 @@ type Filtro = "pendente" | "todas" | "no-painel" | "ignorada" | "antes";
 const FILTROS: [Filtro, string][] = [["pendente", "Faltam no painel"], ["todas", "Todas"], ["no-painel", "Já no painel"], ["ignorada", "Ignoradas"], ["antes", "Antes do saldo inicial"]];
 
 /** Bank statement of each account: read the bank file, name and categorize each line, then send the missing ones to the panel. */
-export function ExtratoBanco({ resumo, onLancar, onInicioEm }: { resumo: ResumoConta[]; onLancar: (l: LinhaExtrato, conta: string, categoria: string) => string; onInicioEm: (conta: string, data: string | undefined) => void }) {
+export function ExtratoBanco({ resumo, onLancar, onInicioEm, onTransferir }: { resumo: ResumoConta[]; onLancar: (l: LinhaExtrato, conta: string, categoria: string) => string; onInicioEm: (conta: string, data: string | undefined) => void;
+  /** Registers a transfer between two accounts and returns its id (its movements are id+"s" on `de` and id+"e" on `para`). */
+  onTransferir: (t: { data: string; de: string; para: string; valor: number }) => string }) {
   const cats = useContext(CatsCtx);
   const [extratos, setExtratos] = usePersistente<Extratos>(EXTRATOS_KEY, carregarExtratos, {});
   const [regras, setRegras] = usePersistente<RegrasExtrato>(REGRAS_EXTRATO_KEY, carregarRegras, {});
+  const [meusNomes, setMeusNomes] = usePersistente<string[]>(MEUS_NOMES_KEY, carregarMeusNomes, []);
   const [contaId, setContaId] = useState(resumo[0]?.conta.id ?? "");
   const [filtro, setFiltro] = useState<Filtro>("pendente");
   const [busca, setBusca] = useState("");
@@ -30,7 +33,24 @@ export function ExtratoBanco({ resumo, onLancar, onInicioEm }: { resumo: ResumoC
   const conta = resumo.find((r) => r.conta.id === contaId) ?? resumo[0];
   const id = conta?.conta.id ?? "";
   const linhas = useMemo(() => extratos[id] ?? [], [extratos, id]);
-  const vistas = useMemo(() => analisarExtrato(linhas, conta?.movimentos ?? [], regras, conta?.conta.inicioEm), [linhas, conta, regras]);
+  const vistas = useMemo(() => analisarExtrato(linhas, conta?.movimentos ?? [], regras, conta?.conta.inicioEm, meusNomes), [linhas, conta, regras, meusNomes]);
+  // Only between accounts in the same currency: the same amount on both sides means the money just moved.
+  const sugestoes = useMemo(() => {
+    const m = sugerirTransferencias(id, extratos);
+    for (const [k, v] of m) if (moedaDe(resumo.find((r) => r.conta.id === v.conta)?.conta) !== moedaDe(conta?.conta)) m.delete(k);
+    return m;
+  }, [id, extratos, resumo, conta]);
+  const nomeConta = (cid: string) => resumo.find((r) => r.conta.id === cid)?.conta.nome ?? "outra conta";
+  function transferir(l: LinhaVista) {
+    const s = sugestoes.get(l.id);
+    if (!s) return;
+    const saiu = l.valor < 0;
+    const tid = onTransferir({ data: l.data, de: saiu ? id : s.conta, para: saiu ? s.conta : id, valor: Math.abs(l.valor) });
+    setExtratos((e) => ({ ...e,
+      [id]: (e[id] ?? []).map((x) => (x.id === l.id ? { ...x, lancado: tid + (saiu ? "s" : "e") } : x)),
+      [s.conta]: (e[s.conta] ?? []).map((x) => (x.id === s.linha ? { ...x, lancado: tid + (saiu ? "e" : "s") } : x)) }));
+    avisar("sucesso", "Transferência registrada", `${saiu ? conta?.conta.nome : nomeConta(s.conta)} → ${saiu ? nomeConta(s.conta) : conta?.conta.nome}`);
+  }
   const tot = useMemo(() => totaisExtrato(vistas), [vistas]);
   const q = chaveDescricao(busca);
   const mostradas = vistas.filter((l) => (filtro === "todas" || l.situacao === filtro) && (!q || chaveDescricao(`${l.descricao} ${l.nomeFinal} ${l.categoriaFinal ?? ""}`).includes(q)));
@@ -94,6 +114,10 @@ export function ExtratoBanco({ resumo, onLancar, onInicioEm }: { resumo: ResumoC
           <input type="date" aria-label="Data do saldo inicial" value={conta.conta.inicioEm ?? ""} onChange={(e) => onInicioEm(id, e.target.value || undefined)} className="ml-2 rounded border border-input bg-background px-2 py-0.5" /></label>
         <span className="text-muted-foreground">{conta.conta.inicioEm ? "Linhas do extrato antes dessa data já estão dentro do saldo inicial e não são lançadas." : "Informe a data: assim o extrato não lança de novo o que já está no saldo inicial."}</span>
       </div>}
+      <label className="block text-xs">Nomes que são seus (você, sócios, empresa, CPF/CNPJ), separados por vírgula
+        <input key={meusNomes.join("|")} defaultValue={meusNomes.join(", ")} onBlur={(e) => setMeusNomes(separarNomes(e.target.value))} placeholder="Ex.: Maria Souza, Minha Empresa Ltda, 12.345.678/0001-90" className={inp2} />
+        <span className="text-muted-foreground">Dinheiro que chega de um desses nomes já vem como "Entrada de capital" (não é receita). Você pode trocar a categoria se não for.</span>
+      </label>
       <p className="text-xs text-muted-foreground">Pode importar o mesmo período de novo: só entram as linhas novas. Os nomes que você dá ficam guardados e são usados nas próximas vezes para a mesma descrição do banco.</p>
       {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
 
@@ -136,13 +160,14 @@ export function ExtratoBanco({ resumo, onLancar, onInicioEm }: { resumo: ResumoC
                 <td className="whitespace-nowrap py-2 pr-2">{dataBR(l.data)}</td>
                 <td className="min-w-48 py-1 pr-2">
                   <input key={l.nomeFinal} defaultValue={l.nomeFinal} aria-label={`Nome de ${l.descricao}`} onBlur={(e) => renomear(l, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} className="w-full rounded border border-transparent bg-transparent px-1 py-0.5 hover:border-input focus:border-input focus:bg-background" />
-                  <p className="truncate px-1 text-xs text-muted-foreground" title={l.descricao}>{l.nomeFinal !== l.descricao ? `Banco: ${l.descricao}` : ""}{l.porRegra ? " · nome lembrado" : ""}{l.movimento ? ` · no painel como "${l.movimento}"` : ""}</p>
+                  <p className="truncate px-1 text-xs text-muted-foreground" title={l.descricao}>{l.nomeFinal !== l.descricao ? `Banco: ${l.descricao}` : ""}{l.porRegra ? " · nome lembrado" : ""}{l.sugeridoCapital ? " · veio de um nome seu" : ""}{l.movimento ? ` · no painel como "${l.movimento}"` : ""}</p>
                 </td>
                 <td className="py-1 pr-2">{l.situacao !== "ignorada" && <select aria-label={`Categoria de ${l.nomeFinal}`} value={l.categoriaFinal ?? ""} onChange={(e) => categorizar(l, e.target.value)} className="rounded border border-input bg-background px-1 py-0.5 text-xs">
                   <option value="">Escolher…</option>{(l.valor >= 0 ? cats.receitas : cats.despesas).map((c) => <option key={c}>{c}</option>)}{l.valor > 0 && <option value={CAPITAL}>{CAPITAL}</option>}</select>}</td>
                 <td className={`whitespace-nowrap py-2 text-right font-semibold ${l.valor >= 0 ? "text-primary" : "text-destructive"}`}>{brl(l.valor)}</td>
                 <td className="whitespace-nowrap py-1 pl-2 text-right">
                   {l.situacao === "no-painel" && <span className="text-xs text-primary">✓ no painel</span>}
+                  {l.situacao === "pendente" && sugestoes.has(l.id) && <button onClick={() => transferir(l)} title="Mesmo valor saiu de uma conta e entrou na outra: só muda o saldo das duas, não é receita nem despesa" className="mr-1 rounded-lg bg-chart-3/15 px-2 py-1 text-xs font-semibold text-chart-3 hover:bg-chart-3/25">Transferência {l.valor < 0 ? "para" : "de"} {nomeConta(sugestoes.get(l.id)!.conta)}</button>}
                   {l.situacao === "pendente" && <><button onClick={() => lancar([l])} className="rounded-lg px-2 py-1 text-xs font-semibold text-primary hover:bg-muted">Lançar</button><button onClick={() => mudar(l.id, (x) => ({ ...x, ignorada: true }))} title="Use para transferências entre suas contas e o que não é receita nem despesa" className="rounded-lg px-2 py-1 text-xs text-muted-foreground hover:bg-muted">Ignorar</button></>}
                   {l.situacao === "antes" && <span title="Já está dentro do saldo inicial da conta" className="text-xs text-muted-foreground">no saldo inicial</span>}
                   {l.situacao === "ignorada" && <button onClick={() => mudar(l.id, (x) => ({ ...x, ignorada: undefined }))} className="rounded-lg px-2 py-1 text-xs text-muted-foreground hover:bg-muted">Restaurar</button>}

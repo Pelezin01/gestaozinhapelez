@@ -3,7 +3,7 @@
  * the user gives each one, and rules that remember those names for the next statements.
  * Whether a line is already in the panel is not stored: it is worked out by pairing it with the account movements.
  */
-import { dataBR } from "@/lib/formatar";
+import { dataBR, diasEntreDatas } from "@/lib/formatar";
 import { conciliar, detectarColunas, lerOFX, linhasDoCSV, type LinhaExtrato, type MovimentoConta } from "@/lib/conciliacao";
 
 export const EXTRATOS_KEY = "painel-extratos-v1";
@@ -72,14 +72,16 @@ export function nomeDaLinha(l: LinhaSalva, regras: RegrasExtrato): { nome: strin
 
 /** "antes": dated before the account's opening balance, which already includes it (launching would count it twice). */
 export type Situacao = "no-painel" | "pendente" | "ignorada" | "antes";
-export type LinhaVista = LinhaSalva & { nomeFinal: string; categoriaFinal?: string | undefined; porRegra: boolean; situacao: Situacao; movimento?: string | undefined };
+export type LinhaVista = LinhaSalva & { nomeFinal: string; categoriaFinal?: string | undefined; porRegra: boolean; situacao: Situacao; movimento?: string | undefined;
+  /** The category came from "your names" (money from yourself, a partner or the company), not from you or a rule. */
+  sugeridoCapital?: boolean | undefined };
 
 /**
  * Each line with its final name and whether it is already in the panel: a launched line is tied to the movement
  * it created; the others pair with a movement of the same amount up to 3 days apart (movements already tied are left out).
  * `inicioEm` is the date of the account's opening balance.
  */
-export function analisarExtrato(linhas: LinhaSalva[], movimentos: MovimentoConta[], regras: RegrasExtrato, inicioEm?: string | undefined): LinhaVista[] {
+export function analisarExtrato(linhas: LinhaSalva[], movimentos: MovimentoConta[], regras: RegrasExtrato, inicioEm?: string | undefined, meusNomes: string[] = []): LinhaVista[] {
   const porId = new Map(movimentos.map((m) => [m.id, m]));
   const ligadas = new Map<string, string>();
   for (const l of linhas) if (l.lancado && porId.has(l.lancado) && !l.ignorada) ligadas.set(l.id, l.lancado);
@@ -91,7 +93,8 @@ export function analisarExtrato(linhas: LinhaSalva[], movimentos: MovimentoConta
   return linhas.map((l) => {
     const n = nomeDaLinha(l, regras);
     const situacao: Situacao = l.ignorada ? "ignorada" : par.has(l.id) ? "no-painel" : inicioEm && l.data < inicioEm ? "antes" : "pendente";
-    return { ...l, nomeFinal: n.nome, categoriaFinal: n.categoria, porRegra: n.porRegra, situacao, ...(par.has(l.id) ? { movimento: par.get(l.id) } : {}) };
+    const capital = !n.categoria && l.valor > 0 && ehDeMeusNomes(l.descricao, meusNomes);
+    return { ...l, nomeFinal: n.nome, categoriaFinal: capital ? CAPITAL : n.categoria, porRegra: n.porRegra, situacao, ...(par.has(l.id) ? { movimento: par.get(l.id) } : {}), ...(capital ? { sugeridoCapital: true } : {}) };
   });
 }
 
@@ -118,4 +121,43 @@ export function valoresDoExtrato(valor: number, conta: { moeda?: string | undefi
   const fora = !!conta?.moeda && conta.moeda !== "BRL";
   const cot = fora ? (conta?.cotacao ?? 1) : 1;
   return { reais: Math.round(Math.abs(valor) * cot * 100) / 100, ...(fora ? { moeda: Math.abs(valor) } : {}) };
+}
+
+/* ---------- automatic suggestions ---------- */
+export const MEUS_NOMES_KEY = "painel-extrato-meus-nomes-v1";
+export function carregarMeusNomes(raw: string | null): string[] {
+  try { const d: unknown = JSON.parse(raw ?? "[]"); return Array.isArray(d) ? d.filter((x): x is string => typeof x === "string" && !!x.trim()) : []; } catch { return []; }
+}
+/** "Maria Souza, Minha Empresa; 12.345.678/0001-90" → each name once, trimmed. */
+export const separarNomes = (txt: string) => [...new Set(txt.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean))];
+
+/** The bank description names one of yours: every word of the name appears (any order), or a CPF/CNPJ's digits appear. */
+export function ehDeMeusNomes(descricao: string, nomes: string[]): boolean {
+  const desc = chaveDescricao(descricao), digitos = descricao.replace(/\D/g, "");
+  const palavras = new Set(desc.split(" "));
+  return nomes.some((n) => {
+    const d = n.replace(/\D/g, "");
+    if (d.length >= 8) return digitos.includes(d);
+    const ps = chaveDescricao(n).split(" ").filter((p) => p.length > 1);
+    return ps.length > 0 && ps.every((p) => palavras.has(p));
+  });
+}
+
+export type SugestaoTransf = { conta: string; linha: string };
+/**
+ * Money that left one of your accounts and reached another one: a line of this statement and a line of another
+ * account's statement with the opposite amount, up to 1 day apart, neither launched nor ignored. Each line pairs once.
+ */
+export function sugerirTransferencias(conta: string, extratos: Extratos): Map<string, SugestaoTransf> {
+  const out = new Map<string, SugestaoTransf>();
+  const livre = (l: LinhaSalva) => !l.ignorada && !l.lancado;
+  const usadas = new Set<string>();
+  for (const l of (extratos[conta] ?? []).filter(livre)) {
+    for (const [outra, ls] of Object.entries(extratos)) {
+      if (outra === conta) continue;
+      const m = ls.find((x) => livre(x) && !usadas.has(outra + x.id) && Math.abs(x.valor + l.valor) < 0.005 && Math.abs(diasEntreDatas(x.data, l.data)) <= 1);
+      if (m) { out.set(l.id, { conta: outra, linha: m.id }); usadas.add(outra + m.id); break; }
+    }
+  }
+  return out;
 }
