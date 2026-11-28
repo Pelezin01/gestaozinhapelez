@@ -16,7 +16,7 @@ import { carregarFinanceiro, limparEstoqueExemplo, LIMPEZA_EXEMPLOS, COMPRA, REC
 import { FORMAS_KEY, FORMAS_PADRAO, carregarFormas } from "@/lib/payment-methods";
 import { DatePeriodFilter } from "@/components/date-period-filter";
 import { intervaloPeriodo, dentroPeriodo, type Periodo, type Intervalo } from "@/lib/date-period";
-import { comCotacoes, contaDaLista, despesasDeTaxas, ehEstrangeira, emMoedaDaConta, moedaDe, movimentosDeContas, resumoDeContas, saldoTotal, type Moeda } from "@/lib/account-balances";
+import { comCotacoes, contaDaLista, despesasDeTaxas, ehEstrangeira, emMoedaDaConta, moedaDe, movimentosDeContas, resumoDeContas, saldoPorDisponibilidade, saldoTotal, type Moeda } from "@/lib/account-balances";
 import { cotacaoDaMoeda } from "@/lib/cotacoes";
 import { useMercado } from "@/hooks/useMercado";
 import { carregarMetasMkt, contaDosAnuncios, lerExtra, METAS_MKT_KEY, produtoDaDespesaMkt, roasAbaixoDaMeta } from "@/lib/marketing-metricas";
@@ -377,6 +377,7 @@ function Dashboard() {
   const distribuido = Dp.filter((d) => d.tipo === DISTRIBUICAO).reduce((s, d) => s + d.valor, 0);
   const resumoContas = resumoDeContas(contasC, [...movimentosDeContas({ contas: contasC, vendas: todasV, despesas: todasD, transf }), ...emMoedaDaConta(contasC, movimentosEmprestimos(emprestimos, (c) => contaDaLista(contasC, c))), ...movimentosAportes(aportes, contasC, (c) => contaDaLista(contasC, c))].sort((a, b) => b.data.localeCompare(a.data)), receber);
   const saldoContas = saldoTotal(resumoContas);
+  const naPlataforma = saldoPorDisponibilidade(resumoContas).naPlataforma;
 
   const receita = V.reduce((s, v) => s + v.qtd * v.preco, 0);
   const cmv = V.reduce((s, v) => s + v.qtd * v.custo, 0);
@@ -523,7 +524,7 @@ function Dashboard() {
         </header>
 
         {aba === "movimentacoes" && <MovimentacoesTab vendas={V} despesas={D} />}
-        {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} despesas={todasD} resumo={resumoContas} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={excluirDespesa} onEditarRetirada={(d) => setDespesas((s) => s.map((x) => (x.id === d.id ? d : x)))} aportes={aportes} setAportes={setAportes} />}
+        {aba === "contas" && <ContasTab contas={contas} setContas={setContas} transf={transf} setTransf={setTransf} despesas={todasD} resumo={resumoContas} onRetirada={(d) => setDespesas((s) => [...s, d])} onExcluirRetirada={excluirDespesa} onEditarRetirada={(d) => setDespesas((s) => s.map((x) => (x.id === d.id ? d : x)))} aportes={aportes} setAportes={setAportes} onLancarExtrato={lancarDoExtrato} />}
         {aba === "estoque" && <ProdutosTab itens={estoque} setItens={setEstoque} contas={contas} formas={formas} hoje={hojeLocal} compra={COMPRA} onCompra={(d) => setDespesas((x) => [d, ...x])} />}
         {aba === "transacoes" && <TransacoesTab vendas={vendas} recebidas={vendasRecebidas} vendasMkt={vendasMkt} despesas={despesas} despMkt={despMkt} transf={transf}
           contas={contas} contaPadrao={contas[0]?.id ?? ""} categorias={cats.receitas} tipos={cats.despesas} formas={formas} noPeriodo={(d) => dentroPeriodo(d, intervalo)}
@@ -551,7 +552,7 @@ function Dashboard() {
           lixeira={auditoria.lixeira} historico={auditoria.historico} onRestaurar={restaurar} onExcluirDeVez={auditoria.excluirDeVez} onEsvaziar={auditoria.esvaziar} />}
         {aba === "painel" && <>
         <section className="grid grid-cols-2 gap-4 lg:grid-cols-6">
-          <Kpi ocultavel="painel:Saldo total" label="Saldo total" value={brl(saldoContas)} sub={`${contas.length} conta(s) · tudo que já entrou`} icon={<Wallet size={18} />} tone={saldoContas >= 0 ? "text-primary" : "text-destructive"} />
+          <Kpi ocultavel="painel:Saldo total" label="Saldo total" value={brl(saldoContas)} sub={naPlataforma ? `${brl(saldoContas - naPlataforma)} disponível · ${brl(naPlataforma)} nas plataformas` : `${contas.length} conta(s) · tudo que já entrou`} icon={<Wallet size={18} />} tone={saldoContas >= 0 ? "text-primary" : "text-destructive"} />
           <Kpi ocultavel="painel:Receita" label="Receita" value={brl(receita)} icon={<TrendingUp size={18} />} tone="text-primary" />
           <Kpi ocultavel="painel:Custo dos produtos" label="Custo dos produtos" value={brl(cmv)} icon={<TrendingDown size={18} />} tone="text-accent" />
           <Kpi ocultavel="painel:Despesas" label="Despesas" value={brl(desp)} icon={<TrendingDown size={18} />} tone="text-destructive" />

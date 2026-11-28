@@ -2,7 +2,7 @@ import { useContext, useState } from "react";
 import { Pencil, Trash2, TrendingDown, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { criarRetirada, ehRetirada, socioDe, tipoDaRetirada, trocarTipoRetirada, type Despesa, type TipoRetirada } from "@/lib/partner-withdrawals";
-import { contaDaLista, ehEstrangeira, MOEDAS, moedaDe, saldoTotal, simboloDe, type Moeda, type ResumoConta } from "@/lib/account-balances";
+import { contaDaLista, criarSaque, ehEstrangeira, ehPlataforma, MOEDAS, moedaDe, saldoPorDisponibilidade, saldoTotal, simboloDe, type Moeda, type ResumoConta } from "@/lib/account-balances";
 import { BotoesRelatoriosContas } from "@/components/contas-relatorios";
 import { BotaoOcultar, useOculto } from "@/lib/hide-values";
 import { brl, cotacaoFmt, dinheiro, hojeLocal, uid } from "@/lib/formatar";
@@ -14,8 +14,10 @@ import { CamposTransferencia, lerTransferencia } from "@/components/painel/trans
 import { inp2, TIPOS_CONTA, type Conta, type Transf } from "@/components/painel/tipos";
 import { AportesSecao } from "@/components/painel/aportes";
 import type { Aporte } from "@/lib/aportes";
+import type { LinhaExtrato } from "@/lib/conciliacao";
+import { ExtratoBanco } from "@/components/painel/extrato";
 
-export function ContasTab({ contas, setContas, transf, setTransf, despesas, resumo, onRetirada, onExcluirRetirada, onEditarRetirada, aportes, setAportes }: { contas: Conta[]; setContas: React.Dispatch<React.SetStateAction<Conta[]>>; transf: Transf[]; setTransf: React.Dispatch<React.SetStateAction<Transf[]>>; despesas: Despesa[]; resumo: ResumoConta[]; onRetirada: (d: Despesa) => void; onExcluirRetirada: (id: string) => void; onEditarRetirada: (d: Despesa) => void; aportes: Aporte[]; setAportes: React.Dispatch<React.SetStateAction<Aporte[]>> }) {
+export function ContasTab({ contas, setContas, transf, setTransf, despesas, resumo, onRetirada, onExcluirRetirada, onEditarRetirada, aportes, setAportes, onLancarExtrato }: { contas: Conta[]; setContas: React.Dispatch<React.SetStateAction<Conta[]>>; transf: Transf[]; setTransf: React.Dispatch<React.SetStateAction<Transf[]>>; despesas: Despesa[]; resumo: ResumoConta[]; onRetirada: (d: Despesa) => void; onExcluirRetirada: (id: string) => void; onEditarRetirada: (d: Despesa) => void; aportes: Aporte[]; setAportes: React.Dispatch<React.SetStateAction<Aporte[]>>; onLancarExtrato: (l: LinhaExtrato, conta: string, categoria: string) => void }) {
   const hoje = hojeLocal();
   const mercado = useContext(MercadoCtx);
   const [aberta, setAberta] = useState<string | null>(null);
@@ -69,6 +71,7 @@ export function ContasTab({ contas, setContas, transf, setTransf, despesas, resu
         <h2 className="font-display text-2xl font-bold">Contas financeiras</h2>
         <p className="text-sm text-muted-foreground">Saldo consolidado: <span className="font-semibold text-foreground">{brl(saldoTotal(resumo))}</span></p>
       </div>
+      {resumo.some((r) => ehPlataforma(r.conta)) && <DisponivelVsPlataforma resumo={resumo} />}
       <CotacoesDoDia mercado={mercado} />
       <BotoesRelatoriosContas resumo={resumo} hoje={hoje} />
       <section className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -86,6 +89,7 @@ export function ContasTab({ contas, setContas, transf, setTransf, despesas, resu
             </div>
             {editando === c.id && <EditarConta conta={original} temMovimentos={m.length > 0} onSalvar={(e) => salvarConta(e, original)} onCancelar={() => setEditando(null)} />}
             <SaldoConta id={c.id} nome={c.nome} moeda={moeda} saldo={saldo} saldoBRL={saldoBRL} cotacao={c.cotacao} comercial={mercado?.moedas[moeda]?.valor} entrou={entrou} saiu={saiu} inicial={c.inicial} />
+            {ehPlataforma(c) && <Saque plataforma={c} contas={contas} saldo={saldo} onSaque={(t, d) => { setTransf((s) => [...s, t]); if (d) onRetirada(d); }} />}
             {pend > 0 && <div className="mt-3 flex justify-between rounded-lg border border-accent/50 bg-accent/10 px-3 py-2 text-xs text-accent"><span>PENDENTE ({nPend})</span><span className="font-semibold">+{brl(pend)}</span></div>}
             <button onClick={() => setAberta(aberta === c.id ? null : c.id)} className="mt-3 text-xs font-semibold text-primary underline">{aberta === c.id ? "Ocultar extrato" : `Ver extrato (${m.length})`}</button>
             {aberta === c.id && <ul className="mt-2 max-h-60 space-y-1 overflow-y-auto text-sm">
@@ -118,6 +122,7 @@ export function ContasTab({ contas, setContas, transf, setTransf, despesas, resu
           <p className="mt-2 text-xs text-muted-foreground">Transferências mudam só o saldo das contas — não contam como receita nem despesa. Entre moedas diferentes, cada conta recebe o valor na sua moeda.</p>
         </Card>
       </div>
+      <ExtratoBanco resumo={resumo} onLancar={onLancarExtrato} />
       <AportesSecao itens={aportes} setItens={setAportes} />
       <section aria-labelledby="retiradas-titulo" className="space-y-4 border-t border-border pt-6">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
@@ -156,6 +161,43 @@ export function ContasTab({ contas, setContas, transf, setTransf, despesas, resu
         </div> : <p className="text-sm text-muted-foreground">Nenhuma retirada registrada.</p>}
       </section>
     </div>
+  );
+}
+
+/** Money already in the bank versus money still held by the sales platforms (waiting for a withdrawal). */
+function DisponivelVsPlataforma({ resumo }: { resumo: ResumoConta[] }) {
+  const { disponivel, naPlataforma } = saldoPorDisponibilidade(resumo);
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div className="rounded-xl border border-border bg-card p-4"><p className="text-xs text-muted-foreground">Disponível (bancos, caixa, carteiras)</p><p className={`font-display text-2xl font-bold ${disponivel >= 0 ? "text-primary" : "text-destructive"}`}>{brl(disponivel)}</p></div>
+      <div className="rounded-xl border border-accent/50 bg-accent/5 p-4"><p className="text-xs text-muted-foreground">A liberar nas plataformas de vendas</p><p className="font-display text-2xl font-bold text-accent">{brl(naPlataforma)}</p><p className="text-xs text-muted-foreground">Vendas que ainda não foram sacadas. Ao sacar, o valor passa para o banco.</p></div>
+    </div>
+  );
+}
+
+/** Withdrawal from a sales platform to another account; the platform fee becomes a "Taxa de saque" expense. */
+function Saque({ plataforma, contas, saldo, onSaque }: { plataforma: { id: string; nome: string }; contas: Conta[]; saldo: number; onSaque: (t: Transf, d?: Despesa) => void }) {
+  const [aberto, setAberto] = useState(false);
+  const [erro, setErro] = useState("");
+  const destinos = contas.filter((c) => c.id !== plataforma.id && !ehPlataforma(c));
+  if (!aberto) return <button type="button" onClick={() => setAberto(true)} disabled={!destinos.length} className="mt-3 w-full rounded-lg bg-accent/15 py-1.5 text-sm font-semibold text-accent hover:bg-accent/25 disabled:opacity-50">Registrar saque</button>;
+  function enviar(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); const f = new FormData(e.currentTarget);
+    try {
+      const { transf, despesa } = criarSaque({ id: uid(), data: String(f.get("data")), de: plataforma.id, para: String(f.get("para")), valor: Number(f.get("valor")), taxa: Number(f.get("taxa") || 0), nomePlataforma: plataforma.nome });
+      onSaque(transf, despesa as Despesa | undefined); setErro(""); setAberto(false);
+    } catch (err) { setErro(err instanceof Error ? err.message : "Não foi possível registrar o saque."); }
+  }
+  return (
+    <form onSubmit={enviar} aria-label={`Saque de ${plataforma.nome}`} className="mt-3 grid grid-cols-2 gap-2 rounded-lg border border-accent/40 bg-accent/5 p-3">
+      <label className="col-span-2 text-xs">Vai para a conta<select name="para" className={inp2}>{destinos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
+      <label className="text-xs">Valor sacado (R$)<input name="valor" type="number" min="0.01" step="0.01" required defaultValue={saldo > 0 ? +saldo.toFixed(2) : undefined} className={inp2} /></label>
+      <label className="text-xs">Taxa de saque (R$)<input name="taxa" type="number" min="0" step="0.01" placeholder="0,00" className={inp2} /></label>
+      <label className="col-span-2 text-xs">Data<input name="data" type="date" defaultValue={hojeLocal()} required className={inp2} /></label>
+      <p className="col-span-2 text-xs text-muted-foreground">Chega no banco o valor menos a taxa. A taxa entra como despesa.</p>
+      {erro && <p role="alert" className="col-span-2 text-xs text-destructive">{erro}</p>}
+      <div className="col-span-2 flex gap-2"><Button type="submit" size="sm">Confirmar saque</Button><Button type="button" size="sm" variant="ghost" onClick={() => setAberto(false)}>Cancelar</Button></div>
+    </form>
   );
 }
 

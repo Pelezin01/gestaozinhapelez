@@ -163,3 +163,25 @@ export function resumoDeContas(contas: ContaLike[], movs: Movimento[], receber: 
 
 /** Money actually sitting in the accounts, all-time, in reais (foreign accounts converted by their rate). */
 export const saldoTotal = (resumo: ResumoConta[]) => resumo.reduce((s, r) => s + r.saldoBRL, 0);
+
+/** Account type for money still held by a sales platform (PerfectPay, Kiwify, Hotmart…) until it is withdrawn. */
+export const TIPO_PLATAFORMA = "Plataforma de vendas";
+export const TAXA_SAQUE = "Taxa de saque";
+export const ehPlataforma = (c?: { tipo: string } | undefined) => c?.tipo === TIPO_PLATAFORMA;
+/** Total in reais split into money already available (banks, cash…) and money still in sales platforms. */
+export function saldoPorDisponibilidade(resumo: ResumoConta[]) {
+  let disponivel = 0, naPlataforma = 0;
+  for (const r of resumo) { if (ehPlataforma(r.conta)) naPlataforma += r.saldoBRL; else disponivel += r.saldoBRL; }
+  return { disponivel, naPlataforma };
+}
+/** A withdrawal from a platform: the transfer of what reached the bank plus the platform's fee as an expense
+ * taken from the platform account, so the platform balance drops by the whole amount withdrawn. */
+export function criarSaque(d: { id: string; data: string; de: string; para: string; valor: number; taxa?: number | undefined; nomePlataforma: string }) {
+  const taxa = Math.round((d.taxa ?? 0) * 100) / 100;
+  if (!(d.valor > 0)) throw new Error("Informe o valor sacado.");
+  if (taxa < 0 || taxa >= d.valor) throw new Error("A taxa precisa ser menor que o valor sacado.");
+  if (d.de === d.para) throw new Error("Escolha uma conta de destino diferente da plataforma.");
+  const transf = { id: d.id, data: d.data, de: d.de, para: d.para, valor: Math.round((d.valor - taxa) * 100) / 100 };
+  const despesa = taxa > 0 ? { id: "sq" + d.id, data: d.data, descricao: `${TAXA_SAQUE} · ${d.nomePlataforma}`, tipo: TAXA_SAQUE, valor: taxa, conta: d.de } : undefined;
+  return { transf, despesa };
+}

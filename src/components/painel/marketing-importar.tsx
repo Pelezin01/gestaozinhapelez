@@ -1,7 +1,7 @@
 import { useContext, useMemo, useState } from "react";
 import { FileUp } from "lucide-react";
 import { brl, cotacaoFmt, dinheiro, hojeLocal, r2 } from "@/lib/formatar";
-import { ehEstrangeira, MOEDAS, moedaDe, simboloDe } from "@/lib/account-balances";
+import { ehEstrangeira, ehPlataforma, MOEDAS, moedaDe, simboloDe } from "@/lib/account-balances";
 import { gravarExtra, lerExtra } from "@/lib/marketing-metricas";
 import { acharCabecalho, anunciosEmReais, CAMPOS, chavesExistentes, combinarGastos, conferirRelatorios, importacoesFeitas, detectarMapaMkt, APELIDOS_KEY, carregarApelidos, limparNomeProduto, renomearLinhas, RATEIO_KEY, carregarRateio, gastosPorDia, lerPlanilha, montarLinhas, pareceRelatorioDeVendas, somarLinhas, type MapaMkt, type ModoRateio } from "@/lib/marketing-importar";
 import { ContasCtx, MercadoCtx } from "@/components/painel/contextos";
@@ -233,7 +233,8 @@ export function ImportarMetricas({ itens, prods, addVarios, addProd, delVarios }
             <input list="mkt-imp-prods" value={produtoFixo} onChange={(e) => setProdutoFixo(e.target.value)} required placeholder="Ex.: ZapLens" aria-invalid={semProduto} className={`${inp2} ${semProduto ? "border-destructive" : ""}`} />
             <datalist id="mkt-imp-prods">{prods.map((p) => <option key={p} value={p} />)}</datalist></label>}
           {mapa.data < 0 && <label className="text-sm">Data de todas as linhas<input type="date" value={dataFixa} onChange={(e) => setDataFixa(e.target.value)} className={inp2} /></label>}
-          <label className="text-sm">Faturamento entra na conta<ContaSelect value={contaFat} onChange={setContaFat} /></label>
+          <label className="text-sm">Faturamento entra na conta<ContaSelect value={contaFat} onChange={setContaFat} />
+            {contas.some(ehPlataforma) && !ehPlataforma(contas.find((c) => c.id === contaFat)) && <span className="mt-1 block text-xs text-muted-foreground">Se o dinheiro ainda não foi sacado, escolha a conta da plataforma (ex.: {contas.find(ehPlataforma)!.nome}).</span>}</label>
           <label className="text-sm">Anúncios pagos pela conta<ContaSelect value={cAds?.id ?? ""} onChange={(v) => { setContaAds(v); setCotTxt(null); }} /></label>
           {adsEstrangeiro && <label className="text-sm">Valores de anúncios no arquivo estão em<select value={arquivoEmReais ? "BRL" : "conta"} onChange={(e) => setArquivoEmReais(e.target.value === "BRL")} className={inp2}><option value="BRL">Reais (R$)</option><option value="conta">{MOEDAS.find((x) => x.id === moedaAds)?.nome ?? moedaAds} ({simboloDe(moedaAds)})</option></select></label>}
           {adsEstrangeiro && <label className="text-sm">Cotação (R$ por {simboloDe(moedaAds)} 1)<input type="number" min="0.0001" step="any" value={cotTxt ?? (cotSugerida ? String(+cotSugerida.toFixed(4)) : "")} onChange={(e) => setCotTxt(e.target.value)} className={inp2} /></label>}

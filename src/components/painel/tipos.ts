@@ -1,6 +1,6 @@
 import { COMPRA } from "@/lib/financial-storage";
 import { DISTRIBUICAO, PRO_LABORE } from "@/lib/partner-withdrawals";
-import { TAXA_CAMBIO } from "@/lib/account-balances";
+import { TAXA_CAMBIO, TAXA_SAQUE, TIPO_PLATAFORMA } from "@/lib/account-balances";
 import type { Baixa } from "@/lib/estoque-vendas";
 import type { Moeda } from "@/lib/account-balances";
 
@@ -30,12 +30,12 @@ export type Receber = {
 export const pagoDe = (r: Receber) => r.pagamentos.reduce((s, p) => s + p.valor, 0);
 export const restaDe = (r: Receber) => Math.max(0, r.valor - pagoDe(r));
 
-export const TIPOS_CONTA = ["Banco", "Caixa", "Carteira Digital", "Corretora", "Outro"];
+export const TIPOS_CONTA = ["Banco", "Caixa", "Carteira Digital", "Corretora", TIPO_PLATAFORMA, "Outro"];
 export const CATS: Categoria[] = ["Dólar", "Físico", "Digital", "Serviço", "Marketing Digital"];
 // System categories used by automatic launches; they cannot be removed.
 export const CATS_FIXAS = ["Marketing Digital"];
-export const TIPOS_FIXOS = [COMPRA, PRO_LABORE, DISTRIBUICAO, "Anúncios (MKT)", "Operação (MKT)", TAXA_CAMBIO];
-export const TIPOS = [COMPRA, "Anúncios (MKT)", "Operação (MKT)", "Marketing", "Aluguel", "Salários", PRO_LABORE, "Ferramentas", "Impostos", "Frete", "Outros"];
+export const TIPOS_FIXOS = [COMPRA, PRO_LABORE, DISTRIBUICAO, "Anúncios (MKT)", "Operação (MKT)", TAXA_CAMBIO, TAXA_SAQUE];
+export const TIPOS = [COMPRA, "Anúncios (MKT)", "Operação (MKT)", "Marketing", "Aluguel", "Salários", PRO_LABORE, "Ferramentas", "Impostos", "Frete", TAXA_SAQUE, "Outros"];
 
 export const KEY = "painel-financeiro-v1";
 export const KEY2 = "painel-estoque-receber-v1";

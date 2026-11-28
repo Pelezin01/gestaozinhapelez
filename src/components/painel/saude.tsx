@@ -7,7 +7,7 @@ import {
   acoesSugeridas, capitalDeGiro, cicloDeCaixa, diasDeCaixa, historico, ponteLucroCaixa, saidaMediaDiaria, sinalCaixa, sinalGiro, sinalLucro,
   type Limites, type Movimento, type Sinal,
 } from "@/lib/saude";
-import { cotacaoOuUm, emReais, type ResumoConta } from "@/lib/account-balances";
+import { cotacaoOuUm, emReais, saldoPorDisponibilidade, type ResumoConta } from "@/lib/account-balances";
 import { avisar } from "@/lib/avisar";
 import { Card } from "@/components/painel/ui";
 import { tip } from "@/components/painel/graficos";
@@ -37,7 +37,8 @@ export function SaudeTab({ resumo, vendas, despesas, receber, emprestimosARecebe
   const movs: Movimento[] = useMemo(() => resumo.flatMap((r) => r.movimentos.map((m) => ({ ...m, valor: emReais(m) }))), [resumo]);
   const inicialTotal = resumo.reduce((s, r) => s + r.conta.inicial * cotacaoOuUm(r.conta), 0);
   // In reais: a dollar account counts by its rate (same as the Painel "Saldo total"), never as if it were reais.
-  const caixa = resumo.reduce((s, r) => s + r.saldoBRL, 0);
+  // Money still in sales platforms is not cash yet: it counts as something to receive.
+  const { disponivel: caixa, naPlataforma } = saldoPorDisponibilidade(resumo);
 
   // 1. Cash
   const saidaDia = saidaMediaDiaria(movs, hoje, 90);
@@ -56,7 +57,7 @@ export function SaudeTab({ resumo, vendas, despesas, receber, emprestimosARecebe
   const valorEstoque = estoque.reduce((s, p) => s + Math.max(0, p.qtd) * p.custo, 0);
   const abertas = pagar.filter((c) => !c.pagoEm);
   const aPagar = abertas.reduce((s, c) => s + c.valor, 0);
-  const giro = capitalDeGiro({ caixa, aReceber, emprestimosAReceber, estoque: valorEstoque, aPagar });
+  const giro = capitalDeGiro({ caixa, aReceber: aReceber + Math.max(0, naPlataforma), emprestimosAReceber, estoque: valorEstoque, aPagar });
   const sGiro = sinalGiro(giro.cg, giro.folga);
   const ciclo = cicloDeCaixa({ vendas, despesas, estoque: valorEstoque, aReceber, aPagar, hoje });
 
@@ -74,6 +75,7 @@ export function SaudeTab({ resumo, vendas, despesas, receber, emprestimosARecebe
   const partes = [
     { nome: "Caixa", valor: Math.max(0, caixa), cor: "var(--chart-1)" },
     { nome: "A receber de clientes", valor: aReceber, cor: "var(--chart-3)" },
+    ...(naPlataforma > 0 ? [{ nome: "A liberar nas plataformas", valor: naPlataforma, cor: "var(--chart-4)" }] : []),
     { nome: "Empréstimos a receber", valor: emprestimosAReceber, cor: "var(--chart-5)" },
     { nome: "Estoque (custo)", valor: valorEstoque, cor: "var(--chart-2)" },
   ];
