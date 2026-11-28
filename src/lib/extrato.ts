@@ -71,7 +71,8 @@ export function nomeDaLinha(l: LinhaSalva, regras: RegrasExtrato): { nome: strin
 }
 
 /** "antes": dated before the account's opening balance, which already includes it (launching would count it twice). */
-export type Situacao = "no-painel" | "pendente" | "ignorada" | "antes";
+/** "anuncio": an ad platform charge on an account whose ads already come from the Marketing import (launching would count them twice). */
+export type Situacao = "no-painel" | "pendente" | "ignorada" | "antes" | "anuncio";
 export type LinhaVista = LinhaSalva & { nomeFinal: string; categoriaFinal?: string | undefined; porRegra: boolean; situacao: Situacao; movimento?: string | undefined;
   /** The category came from "your names" (money from yourself, a partner or the company), not from you or a rule. */
   sugeridoCapital?: boolean | undefined };
@@ -87,12 +88,15 @@ export function analisarExtrato(linhas: LinhaSalva[], movimentos: MovimentoConta
   for (const l of linhas) if (l.lancado && porId.has(l.lancado) && !l.ignorada) ligadas.set(l.id, l.lancado);
   const usados = new Set(ligadas.values());
   const livres = linhas.filter((l) => !l.ignorada && !ligadas.has(l.id));
-  const { pares } = conciliar(livres, movimentos.filter((m) => !usados.has(m.id)));
+  // Ad charges are compared as a whole with the Marketing ads (below), never one by one.
+  const ads = movimentos.filter(ehAnuncioDoMarketing);
+  const temAds = (l: LinhaSalva) => l.valor < 0 && ehCobrancaDeAnuncio(l.descricao) && ads.length > 0;
+  const { pares } = conciliar(livres.filter((l) => !temAds(l)), movimentos.filter((m) => !usados.has(m.id) && !ehAnuncioDoMarketing(m)));
   const par = new Map(pares.map((p) => [p.linha.id, p.mov.nome]));
   for (const [lid, mid] of ligadas) par.set(lid, porId.get(mid)!.nome);
   return linhas.map((l) => {
     const n = nomeDaLinha(l, regras);
-    const situacao: Situacao = l.ignorada ? "ignorada" : par.has(l.id) ? "no-painel" : inicioEm && l.data < inicioEm ? "antes" : "pendente";
+    const situacao: Situacao = l.ignorada ? "ignorada" : par.has(l.id) ? "no-painel" : inicioEm && l.data < inicioEm ? "antes" : temAds(l) ? "anuncio" : "pendente";
     const capital = !n.categoria && l.valor > 0 && ehDeMeusNomes(l.descricao, meusNomes);
     return { ...l, nomeFinal: n.nome, categoriaFinal: capital ? CAPITAL : n.categoria, porRegra: n.porRegra, situacao, ...(par.has(l.id) ? { movimento: par.get(l.id) } : {}), ...(capital ? { sugeridoCapital: true } : {}) };
   });
@@ -160,4 +164,25 @@ export function sugerirTransferencias(conta: string, extratos: Extratos): Map<st
     }
   }
   return out;
+}
+
+/* ---------- ad charges ---------- */
+/** Charges of ad platforms as they show in statements: "FACEBK *AB12", "FACEBOOK ADS", "Google Ads", "GOOGLE *ADS", "TIKTOK ADS". */
+export const ehCobrancaDeAnuncio = (desc: string) => /facebk|facebook|\bmeta\s*(ads|platforms)|google\s*\*?\s*ads|googleads|tiktok|kwai\s*ads/i.test(desc);
+/** Account movements created by Marketing digital ad spend ("Anúncios · Produto"). */
+export const ehAnuncioDoMarketing = (m: { nome: string }) => m.nome.startsWith("Anúncios · ");
+
+/**
+ * Ad charges of the statement against the Marketing ads paid by the same account in the same period, in the account currency.
+ * Platforms charge when the spend reaches a billing limit, not every day, so only the period total is compared.
+ */
+export function conferirAnuncios(vistas: LinhaVista[], movimentos: MovimentoConta[]) {
+  const cobr = vistas.filter((l) => l.situacao === "anuncio");
+  if (!cobr.length) return null;
+  const datas = vistas.filter((l) => l.situacao !== "ignorada").map((l) => l.data).sort();
+  const ini = datas[0]!, fim = datas[datas.length - 1]!;
+  const cobrado = cobr.reduce((s, l) => s - l.valor, 0);
+  const marketing = movimentos.filter((m) => ehAnuncioDoMarketing(m) && m.data >= ini && m.data <= fim).reduce((s, m) => s - m.valor, 0);
+  const c2 = (n: number) => Math.round(n * 100) / 100;
+  return { n: cobr.length, cobrado: c2(cobrado), marketing: c2(marketing), diferenca: c2(cobrado - marketing), ini, fim };
 }

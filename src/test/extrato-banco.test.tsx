@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { analisarExtrato, CAPITAL, chaveDescricao, ehDeMeusNomes, separarNomes, sugerirTransferencias, valoresDoExtrato, juntarExtrato, linhasDoArquivo, totaisExtrato } from "@/lib/extrato";
+import { analisarExtrato, CAPITAL, chaveDescricao, conferirAnuncios, ehCobrancaDeAnuncio, ehDeMeusNomes, separarNomes, sugerirTransferencias, valoresDoExtrato, juntarExtrato, linhasDoArquivo, totaisExtrato } from "@/lib/extrato";
 import { lerCSV, type LinhaExtrato } from "@/lib/conciliacao";
 import { ExtratoBanco } from "@/components/painel/extrato";
 import { CatsCtx } from "@/components/painel/contextos";
@@ -176,5 +176,42 @@ describe("extratos em inglês (carteiras digitais)", () => {
     expect(dataBR("12/out/26")).toBe("2026-10-12");
     expect(dataBR("Dec 03, 2026")).toBe("2026-12-03");
     expect(dataBR("Received")).toBe("");
+  });
+});
+
+describe("cobranças de anúncios", () => {
+  const csv = "Date,Description,Money In (USDc),Money Out (USDc),Balance (USDc)\n05 Nov 2026,Received,500,,500\n16 Nov 2026,FACEBK *AB12,,108.32,391.68\n19 Nov 2026,FACEBK* CD34,,37.10,354.58\n21 Nov 2026,OPENCODE,,10.00,344.58\n";
+  const ls = linhasDoArquivo(null, lerCSV(csv));
+  const ads = [
+    { id: "dm1a", conta: "kast", data: "2026-11-15", nome: "Anúncios · ZapLens", valor: -100 },
+    { id: "dm2a", conta: "kast", data: "2026-11-18", nome: "Anúncios · ZapLens", valor: -45.42 },
+  ];
+  it("reconhece as plataformas", () => {
+    for (const d of ["FACEBK *BZAPBG2PT4", "FACEBOOK ADS", "Google Ads", "GOOGLE *ADS123", "TIKTOK ADS SG"]) expect(ehCobrancaDeAnuncio(d)).toBe(true);
+    for (const d of ["OPENCODE", "Received", "PIX ENVIADO JOAO"]) expect(ehCobrancaDeAnuncio(d)).toBe(false);
+  });
+  it("com anúncios do Marketing na conta: não são lançadas e o total é conferido no período", () => {
+    const v = analisarExtrato(ls, ads, {});
+    expect(v.map((l) => l.situacao)).toEqual(["pendente", "anuncio", "anuncio", "pendente"]);
+    expect(conferirAnuncios(v, ads)).toMatchObject({ n: 2, cobrado: 145.42, marketing: 145.42 });
+    expect(conferirAnuncios(v, ads)!.diferenca).toBeCloseTo(0, 6);
+    expect(totaisExtrato(v)).toMatchObject({ pendentes: 2, saidas: 155.42 });
+  });
+  it("sem anúncios do Marketing na conta, continuam para lançar", () => {
+    const v = analisarExtrato(ls, [], {});
+    expect(v.filter((l) => l.situacao === "anuncio")).toHaveLength(0);
+    expect(conferirAnuncios(v, [])).toBeNull();
+  });
+  it("na tela: mostra a conferência em dólar e a aba de anúncios", async () => {
+    localStorage.setItem("painel-extratos-v1", JSON.stringify({ kast: ls }));
+    localStorage.removeItem("painel-extrato-meus-nomes-v1");
+    const resumo = [{ conta: { id: "kast", nome: "Kast", tipo: "Carteira Digital", inicial: 0, moeda: "USD", cotacao: 5.9 }, movimentos: ads, entrou: 0, saiu: 0, saldo: 0, saldoBRL: 0, pendente: 0, nPendentes: 0 }] as unknown as ResumoConta[];
+    render(<CatsCtx.Provider value={{ receitas: ["Serviço"], despesas: ["Ferramentas"] }}><ExtratoBanco resumo={resumo} onLancar={() => "x"} onInicioEm={() => {}} onTransferir={() => "t"} /></CatsCtx.Provider>);
+    const box = (await screen.findByText(/Cobranças de anúncios × Marketing digital/)).parentElement!;
+    const t = box.textContent!.replace(/\s/g, " ");
+    expect(t).toContain("Cobrado no extrato: US$ 145,42 (2)");
+    expect(t).toContain("Anúncios no Marketing por esta conta: US$ 145,42");
+    expect(screen.getByRole("tab", { name: "Anúncios (já no Marketing) (2)" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Faltam no painel (2)" })).toBeTruthy();
   });
 });
