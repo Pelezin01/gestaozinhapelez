@@ -5,7 +5,7 @@ import { decodificar, lerCSV, type LinhaExtrato } from "@/lib/conciliacao";
 import { lerPlanilha } from "@/lib/marketing-importar";
 import type { ResumoConta } from "@/lib/account-balances";
 import {
-  analisarExtrato, carregarExtratos, carregarRegras, chaveDescricao, EXTRATOS_KEY, juntarExtrato, linhasDoArquivo, REGRAS_EXTRATO_KEY, totaisExtrato,
+  analisarExtrato, CAPITAL, carregarExtratos, carregarRegras, chaveDescricao, EXTRATOS_KEY, juntarExtrato, linhasDoArquivo, REGRAS_EXTRATO_KEY, totaisExtrato,
   type Extratos, type LinhaSalva, type LinhaVista, type RegrasExtrato,
 } from "@/lib/extrato";
 import { usePersistente } from "@/hooks/usePersistente";
@@ -14,11 +14,11 @@ import { avisar } from "@/lib/avisar";
 import { Card } from "@/components/painel/ui";
 import { inp2 } from "@/components/painel/tipos";
 
-type Filtro = "pendente" | "todas" | "no-painel" | "ignorada";
-const FILTROS: [Filtro, string][] = [["pendente", "Faltam no painel"], ["todas", "Todas"], ["no-painel", "Já no painel"], ["ignorada", "Ignoradas"]];
+type Filtro = "pendente" | "todas" | "no-painel" | "ignorada" | "antes";
+const FILTROS: [Filtro, string][] = [["pendente", "Faltam no painel"], ["todas", "Todas"], ["no-painel", "Já no painel"], ["ignorada", "Ignoradas"], ["antes", "Antes do saldo inicial"]];
 
 /** Bank statement of each account: read the bank file, name and categorize each line, then send the missing ones to the panel. */
-export function ExtratoBanco({ resumo, onLancar }: { resumo: ResumoConta[]; onLancar: (l: LinhaExtrato, conta: string, categoria: string) => void }) {
+export function ExtratoBanco({ resumo, onLancar, onInicioEm }: { resumo: ResumoConta[]; onLancar: (l: LinhaExtrato, conta: string, categoria: string) => string; onInicioEm: (conta: string, data: string | undefined) => void }) {
   const cats = useContext(CatsCtx);
   const [extratos, setExtratos] = usePersistente<Extratos>(EXTRATOS_KEY, carregarExtratos, {});
   const [regras, setRegras] = usePersistente<RegrasExtrato>(REGRAS_EXTRATO_KEY, carregarRegras, {});
@@ -30,7 +30,7 @@ export function ExtratoBanco({ resumo, onLancar }: { resumo: ResumoConta[]; onLa
   const conta = resumo.find((r) => r.conta.id === contaId) ?? resumo[0];
   const id = conta?.conta.id ?? "";
   const linhas = useMemo(() => extratos[id] ?? [], [extratos, id]);
-  const vistas = useMemo(() => analisarExtrato(linhas, conta?.movimentos ?? [], regras), [linhas, conta, regras]);
+  const vistas = useMemo(() => analisarExtrato(linhas, conta?.movimentos ?? [], regras, conta?.conta.inicioEm), [linhas, conta, regras]);
   const tot = useMemo(() => totaisExtrato(vistas), [vistas]);
   const q = chaveDescricao(busca);
   const mostradas = vistas.filter((l) => (filtro === "todas" || l.situacao === filtro) && (!q || chaveDescricao(`${l.descricao} ${l.nomeFinal} ${l.categoriaFinal ?? ""}`).includes(q)));
@@ -67,7 +67,8 @@ export function ExtratoBanco({ resumo, onLancar }: { resumo: ResumoConta[]; onLa
     const sem = ls.filter((l) => !l.categoriaFinal);
     if (sem.length) return setErro(`Escolha a categoria antes de lançar: ${sem.slice(0, 3).map((l) => l.nomeFinal).join(", ")}${sem.length > 3 ? "…" : ""}`);
     setErro("");
-    for (const l of ls) onLancar({ id: l.id, data: l.data, descricao: l.nomeFinal, valor: l.valor }, id, l.categoriaFinal!);
+    const criados = new Map(ls.map((l) => [l.id, onLancar({ id: l.id, data: l.data, descricao: l.nomeFinal, valor: l.valor }, id, l.categoriaFinal!)]));
+    setExtratos((e) => ({ ...e, [id]: (e[id] ?? []).map((l) => (criados.has(l.id) ? { ...l, lancado: criados.get(l.id) } : l)) }));
     setMarcadas(new Set());
     avisar("sucesso", `${ls.length} lançamento(s) enviado(s) para o painel`);
   }
@@ -88,6 +89,11 @@ export function ExtratoBanco({ resumo, onLancar }: { resumo: ResumoConta[]; onLa
           </span>
         </label>
       </div>
+      {conta && <div className={`flex flex-wrap items-end gap-3 rounded-lg px-3 py-2 text-xs ${conta.conta.inicioEm ? "bg-muted/40" : "border border-accent/50 bg-accent/10"}`}>
+        <label>O saldo inicial desta conta ({brl(conta.conta.inicial)}) é do dia
+          <input type="date" aria-label="Data do saldo inicial" value={conta.conta.inicioEm ?? ""} onChange={(e) => onInicioEm(id, e.target.value || undefined)} className="ml-2 rounded border border-input bg-background px-2 py-0.5" /></label>
+        <span className="text-muted-foreground">{conta.conta.inicioEm ? "Linhas do extrato antes dessa data já estão dentro do saldo inicial e não são lançadas." : "Informe a data: assim o extrato não lança de novo o que já está no saldo inicial."}</span>
+      </div>}
       <p className="text-xs text-muted-foreground">Pode importar o mesmo período de novo: só entram as linhas novas. Os nomes que você dá ficam guardados e são usados nas próximas vezes para a mesma descrição do banco.</p>
       {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
 
@@ -111,7 +117,7 @@ export function ExtratoBanco({ resumo, onLancar }: { resumo: ResumoConta[]; onLa
 
         <div className="flex flex-wrap items-center gap-2">
           <div role="tablist" aria-label="Filtrar extrato" className="flex flex-wrap gap-1 rounded-lg bg-muted p-1">
-            {FILTROS.map(([f, n]) => <button key={f} role="tab" aria-selected={filtro === f} onClick={() => { setFiltro(f); setMarcadas(new Set()); }} className={`rounded-md px-3 py-1 text-xs font-semibold ${filtro === f ? "bg-card shadow" : "text-muted-foreground"}`}>{n} ({f === "todas" ? vistas.length : vistas.filter((l) => l.situacao === f).length})</button>)}
+            {FILTROS.filter(([f]) => f !== "antes" || vistas.some((l) => l.situacao === "antes")).map(([f, n]) => <button key={f} role="tab" aria-selected={filtro === f} onClick={() => { setFiltro(f); setMarcadas(new Set()); }} className={`rounded-md px-3 py-1 text-xs font-semibold ${filtro === f ? "bg-card shadow" : "text-muted-foreground"}`}>{n} ({f === "todas" ? vistas.length : vistas.filter((l) => l.situacao === f).length})</button>)}
           </div>
           <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar…" aria-label="Buscar no extrato" className="rounded-lg border border-input bg-background px-3 py-1.5 text-sm" />
           {marcadas.size > 0 && <button onClick={() => lancar(vistas.filter((l) => marcadas.has(l.id)))} className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"><Plus size={13} />Lançar selecionados ({marcadas.size})</button>}
@@ -133,11 +139,12 @@ export function ExtratoBanco({ resumo, onLancar }: { resumo: ResumoConta[]; onLa
                   <p className="truncate px-1 text-xs text-muted-foreground" title={l.descricao}>{l.nomeFinal !== l.descricao ? `Banco: ${l.descricao}` : ""}{l.porRegra ? " · nome lembrado" : ""}{l.movimento ? ` · no painel como "${l.movimento}"` : ""}</p>
                 </td>
                 <td className="py-1 pr-2">{l.situacao !== "ignorada" && <select aria-label={`Categoria de ${l.nomeFinal}`} value={l.categoriaFinal ?? ""} onChange={(e) => categorizar(l, e.target.value)} className="rounded border border-input bg-background px-1 py-0.5 text-xs">
-                  <option value="">Escolher…</option>{(l.valor >= 0 ? cats.receitas : cats.despesas).map((c) => <option key={c}>{c}</option>)}</select>}</td>
+                  <option value="">Escolher…</option>{(l.valor >= 0 ? cats.receitas : cats.despesas).map((c) => <option key={c}>{c}</option>)}{l.valor > 0 && <option value={CAPITAL}>{CAPITAL}</option>}</select>}</td>
                 <td className={`whitespace-nowrap py-2 text-right font-semibold ${l.valor >= 0 ? "text-primary" : "text-destructive"}`}>{brl(l.valor)}</td>
                 <td className="whitespace-nowrap py-1 pl-2 text-right">
                   {l.situacao === "no-painel" && <span className="text-xs text-primary">✓ no painel</span>}
                   {l.situacao === "pendente" && <><button onClick={() => lancar([l])} className="rounded-lg px-2 py-1 text-xs font-semibold text-primary hover:bg-muted">Lançar</button><button onClick={() => mudar(l.id, (x) => ({ ...x, ignorada: true }))} title="Use para transferências entre suas contas e o que não é receita nem despesa" className="rounded-lg px-2 py-1 text-xs text-muted-foreground hover:bg-muted">Ignorar</button></>}
+                  {l.situacao === "antes" && <span title="Já está dentro do saldo inicial da conta" className="text-xs text-muted-foreground">no saldo inicial</span>}
                   {l.situacao === "ignorada" && <button onClick={() => mudar(l.id, (x) => ({ ...x, ignorada: undefined }))} className="rounded-lg px-2 py-1 text-xs text-muted-foreground hover:bg-muted">Restaurar</button>}
                 </td>
               </tr>
@@ -145,7 +152,7 @@ export function ExtratoBanco({ resumo, onLancar }: { resumo: ResumoConta[]; onLa
           </table>
           {!mostradas.length && <p className="py-3 text-sm text-muted-foreground">{filtro === "pendente" ? "Tudo do extrato já está no painel." : "Nenhum lançamento aqui."}</p>}
         </div>
-        <p className="text-xs text-muted-foreground">"Já no painel" quer dizer que existe um lançamento desta conta com o mesmo valor em até 3 dias. Lançar cria uma receita (entrada) ou despesa (saída) nesta conta. Transferências entre suas contas devem ser ignoradas, para não contar duas vezes.</p>
+        <p className="text-xs text-muted-foreground">"Já no painel" quer dizer que existe um lançamento desta conta com o mesmo valor em até 3 dias. Lançar cria uma receita (entrada) ou despesa (saída) nesta conta; dinheiro seu, investimento ou empréstimo que entrou vai como "Entrada de capital", que não conta como faturamento. Em conta de outra moeda, o valor do extrato é convertido pela cotação da conta. Transferências entre suas contas devem ser ignoradas, para não contar duas vezes.</p>
       </>}
     </section>
   );

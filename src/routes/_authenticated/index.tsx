@@ -34,7 +34,8 @@ import { CategoriasTab } from "@/components/painel/categorias";
 import { CATS, KEY, KEY2, KEY3, KEY4, KEY5, TIPOS, restaDe, type Categoria, type Cats, type Conta, type Estoque, type Mkt, type Receber, type Transf, type Venda } from "@/components/painel/tipos";
 import { PRO_LABORE } from "@/lib/partner-withdrawals";
 import { calcularEmprestimo } from "@/lib/loans";
-import { APORTES_KEY, carregarAportes, movimentosAportes, type Aporte } from "@/lib/aportes";
+import { APORTES_KEY, carregarAportes, criarAporte, movimentosAportes, type Aporte } from "@/lib/aportes";
+import { CAPITAL, valoresDoExtrato } from "@/lib/extrato";
 import { usePersistente } from "@/hooks/usePersistente";
 import { useAuditoria, useObservar } from "@/hooks/useAuditoria";
 import type { ItemLixeira } from "@/lib/auditoria";
@@ -450,9 +451,22 @@ function Dashboard() {
   });
   const nomesClientes = [...new Set([...contatos.filter((c) => c.tipo !== "fornecedor").map((c) => c.nome), ...receber.map((r) => r.cliente)])].sort((a, b) => a.localeCompare(b, "pt-BR"));
   const nomesFornecedores = [...new Set([...contatos.filter((c) => c.tipo !== "cliente").map((c) => c.nome), ...pagar.map((c) => c.fornecedor ?? ""), ...pedidos.map((p) => p.supplier ?? "")])].filter(Boolean).sort((a, b) => a.localeCompare(b, "pt-BR"));
-  function lancarDoExtrato(l: LinhaExtrato, conta: string, categoria: string) {
-    if (l.valor >= 0) setVendas((s) => [...s, { id: uid(), data: l.data, produto: l.descricao, categoria, qtd: 1, preco: l.valor, custo: 0, conta, baixa: SEM_BAIXA }]);
-    else setDespesas((s) => [...s, { id: uid(), data: l.data, descricao: l.descricao, tipo: categoria, valor: -l.valor, conta }]);
+  /** Launches a statement line on its account and returns the id of the movement it created.
+   * The line's amount is in the account's currency: on a foreign account it is converted to reais by the account rate.
+   * "Entrada de capital" lines become a capital entry (not revenue). */
+  function lancarDoExtrato(l: LinhaExtrato, conta: string, categoria: string): string {
+    const id = uid();
+    const { reais, moeda } = valoresDoExtrato(l.valor, contasC.find((x) => x.id === conta));
+    if (categoria === CAPITAL && l.valor > 0) {
+      setAportes((s) => [...s, criarAporte({ id, data: l.data, tipo: "investimento", origem: l.descricao, valor: l.valor, conta })]);
+      return "apt" + id;
+    }
+    if (l.valor >= 0) {
+      setVendas((s) => [...s, { id, data: l.data, produto: l.descricao, categoria, qtd: 1, preco: reais, custo: 0, conta, baixa: SEM_BAIXA, ...(moeda !== undefined ? { valorMoeda: moeda } : {}) }]);
+      return "v" + id;
+    }
+    setDespesas((s) => [...s, { id, data: l.data, descricao: l.descricao, tipo: categoria, valor: reais, conta, ...(moeda !== undefined ? { valorMoeda: moeda } : {}) }]);
+    return "d" + id;
   }
 
   const { alternar } = useTema();

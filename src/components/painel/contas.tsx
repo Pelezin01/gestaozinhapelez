@@ -17,7 +17,7 @@ import type { Aporte } from "@/lib/aportes";
 import type { LinhaExtrato } from "@/lib/conciliacao";
 import { ExtratoBanco } from "@/components/painel/extrato";
 
-export function ContasTab({ contas, setContas, transf, setTransf, despesas, resumo, onRetirada, onExcluirRetirada, onEditarRetirada, aportes, setAportes, onLancarExtrato }: { contas: Conta[]; setContas: React.Dispatch<React.SetStateAction<Conta[]>>; transf: Transf[]; setTransf: React.Dispatch<React.SetStateAction<Transf[]>>; despesas: Despesa[]; resumo: ResumoConta[]; onRetirada: (d: Despesa) => void; onExcluirRetirada: (id: string) => void; onEditarRetirada: (d: Despesa) => void; aportes: Aporte[]; setAportes: React.Dispatch<React.SetStateAction<Aporte[]>>; onLancarExtrato: (l: LinhaExtrato, conta: string, categoria: string) => void }) {
+export function ContasTab({ contas, setContas, transf, setTransf, despesas, resumo, onRetirada, onExcluirRetirada, onEditarRetirada, aportes, setAportes, onLancarExtrato }: { contas: Conta[]; setContas: React.Dispatch<React.SetStateAction<Conta[]>>; transf: Transf[]; setTransf: React.Dispatch<React.SetStateAction<Transf[]>>; despesas: Despesa[]; resumo: ResumoConta[]; onRetirada: (d: Despesa) => void; onExcluirRetirada: (id: string) => void; onEditarRetirada: (d: Despesa) => void; aportes: Aporte[]; setAportes: React.Dispatch<React.SetStateAction<Aporte[]>>; onLancarExtrato: (l: LinhaExtrato, conta: string, categoria: string) => string }) {
   const hoje = hojeLocal();
   const mercado = useContext(MercadoCtx);
   const [aberta, setAberta] = useState<string | null>(null);
@@ -32,13 +32,16 @@ export function ContasTab({ contas, setContas, transf, setTransf, despesas, resu
   function addConta(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); const f = new FormData(e.currentTarget);
     const moeda = novaMoeda;
-    setContas((s) => [...s, { id: uid(), nome: String(f.get("nome")), tipo: String(f.get("tipo")), inicial: Number(f.get("inicial") || 0), ...(moeda !== "BRL" ? { moeda, cotacao: Number(f.get("cotacao")) } : {}) }]);
+    const inicial = Number(f.get("inicial") || 0);
+    // A typed opening balance is today's balance: statement lines before today are already in it.
+    setContas((s) => [...s, { id: uid(), nome: String(f.get("nome")), tipo: String(f.get("tipo")), inicial, ...(moeda !== "BRL" ? { moeda, cotacao: Number(f.get("cotacao")) } : {}), ...(inicial ? { inicioEm: hoje } : {}) }]);
     e.currentTarget.reset(); setNovaMoeda("BRL");
   }
   function salvarConta(e: React.FormEvent<HTMLFormElement>, c: Conta) {
     e.preventDefault(); const f = new FormData(e.currentTarget);
     const moeda = String(f.get("moeda")) as Moeda;
-    const editada: Conta = { id: c.id, nome: String(f.get("nome")), tipo: String(f.get("tipo")), inicial: Number(f.get("inicial") || 0), ...(moeda !== "BRL" ? { moeda, cotacao: Number(f.get("cotacao")) } : {}) };
+    const inicioEm = String(f.get("inicioEm") ?? "");
+    const editada: Conta = { id: c.id, nome: String(f.get("nome")), tipo: String(f.get("tipo")), inicial: Number(f.get("inicial") || 0), ...(moeda !== "BRL" ? { moeda, cotacao: Number(f.get("cotacao")) } : {}), ...(inicioEm ? { inicioEm } : {}) };
     setContas((s) => s.map((x) => (x.id === c.id ? editada : x))); setEditando(null);
   }
   function transferir(e: React.FormEvent<HTMLFormElement>) {
@@ -122,7 +125,7 @@ export function ContasTab({ contas, setContas, transf, setTransf, despesas, resu
           <p className="mt-2 text-xs text-muted-foreground">Transferências mudam só o saldo das contas — não contam como receita nem despesa. Entre moedas diferentes, cada conta recebe o valor na sua moeda.</p>
         </Card>
       </div>
-      <ExtratoBanco resumo={resumo} onLancar={onLancarExtrato} />
+      <ExtratoBanco resumo={resumo} onLancar={onLancarExtrato} onInicioEm={(cid, data) => setContas((s) => s.map((x) => (x.id === cid ? { ...x, inicioEm: data } : x)))} />
       <AportesSecao itens={aportes} setItens={setAportes} />
       <section aria-labelledby="retiradas-titulo" className="space-y-4 border-t border-border pt-6">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
@@ -210,6 +213,7 @@ function EditarConta({ conta, temMovimentos, onSalvar, onCancelar }: { conta: Co
       <label className="text-xs">Tipo<select name="tipo" defaultValue={conta.tipo} className={inp2}>{[...new Set([...TIPOS_CONTA, conta.tipo])].map((t) => <option key={t}>{t}</option>)}</select></label>
       <label className="text-xs">Moeda<select name="moeda" value={moeda} onChange={(e) => setMoeda(e.target.value as Moeda)} className={inp2}>{MOEDAS.map((x) => <option key={x.id} value={x.id}>{x.nome} ({x.simbolo})</option>)}</select></label>
       <label className={`text-xs ${moeda === "BRL" ? "col-span-2" : ""}`}>Saldo inicial ({simboloDe(moeda)})<input key={moeda} name="inicial" type="number" step="any" defaultValue={mudouMoeda ? 0 : conta.inicial} className={inp2} /></label>
+      <label className="col-span-2 text-xs">Saldo inicial é do dia<input name="inicioEm" type="date" defaultValue={conta.inicioEm} className={inp2} /></label>
       {moeda !== "BRL" && <label className="text-xs">Cotação (R$ por {simboloDe(moeda)} 1)<input name="cotacao" type="number" min="0.0001" step="any" required defaultValue={conta.cotacao} placeholder="5,99" className={inp2} /></label>}
       {mudouMoeda && temMovimentos && <p className="col-span-2 text-xs text-accent">Confira o saldo inicial na nova moeda. Transferências antigas desta conta continuam com o valor que foi digitado; vendas, despesas e marketing lançados em reais passam a ser convertidos pela cotação.</p>}
       {moeda !== "BRL" && <p className="col-span-2 text-xs text-muted-foreground">Depois da primeira transferência com uma conta em reais, vale a cotação da transferência mais recente.</p>}

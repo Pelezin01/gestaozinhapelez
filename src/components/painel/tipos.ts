@@ -7,7 +7,7 @@ import type { Moeda } from "@/lib/account-balances";
 export type Categoria = string;
 export type Mkt = { id: string; data: string; produto: string; faturamento: number; anuncios: number; operacao: number; obs: string; conta: string };
 /** `inicial` is in the account's currency; `cotacao` (reais per unit) is the typed rate of a foreign account. */
-export type Conta = { id: string; nome: string; tipo: string; inicial: number; moeda?: Moeda | undefined; cotacao?: number | undefined };
+export type Conta = { id: string; nome: string; tipo: string; inicial: number; moeda?: Moeda | undefined; cotacao?: number | undefined; inicioEm?: string | undefined };
 /** `valor` leaves `de` in its currency; `valorDestino` is what reached `para` when the currencies differ. */
 export type Transf = { id: string; data: string; de: string; para: string; valor: number; valorDestino?: number | undefined;
   /** Agreed rate (reais per unit); the shortfall of what arrived is a "Taxa de câmbio" expense. */

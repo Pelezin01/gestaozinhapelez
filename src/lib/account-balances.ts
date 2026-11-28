@@ -8,7 +8,9 @@ export const MOEDAS: { id: Moeda; nome: string; simbolo: string }[] = [
 ];
 
 /** `inicial` is in the account's own currency; `cotacao` = reais per 1 unit of it (foreign accounts only). */
-export type ContaLike = { id: string; nome: string; tipo: string; inicial: number; moeda?: Moeda | undefined; cotacao?: number | undefined };
+export type ContaLike = { id: string; nome: string; tipo: string; inicial: number; moeda?: Moeda | undefined; cotacao?: number | undefined;
+  /** Date the opening balance refers to: bank statement lines before it are already inside it. */
+  inicioEm?: string | undefined };
 /** `valor` is in the account's own currency; `brl` is the same money in reais (missing = same as valor). */
 export type Movimento = { id: string; conta: string; data: string; nome: string; valor: number; brl?: number | undefined };
 type VendaLike = { id: string; data: string; produto: string; qtd: number; preco: number; conta?: string | undefined; valorMoeda?: number | undefined };

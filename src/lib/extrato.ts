@@ -10,7 +10,11 @@ export const EXTRATOS_KEY = "painel-extratos-v1";
 export const REGRAS_EXTRATO_KEY = "painel-extrato-regras-v1";
 
 /** `nome`/`categoria` are what the user typed; `ignorada` hides lines that are not income or expense (own transfers…). */
-export type LinhaSalva = LinhaExtrato & { nome?: string | undefined; categoria?: string | undefined; ignorada?: boolean | undefined };
+export type LinhaSalva = LinhaExtrato & { nome?: string | undefined; categoria?: string | undefined; ignorada?: boolean | undefined;
+  /** Id of the account movement this line created when launched, so it stays tied to it even if the entry is edited later. */
+  lancado?: string | undefined };
+/** Category for money that comes in without being revenue (own money, investment, loan): launched as an "Entrada de capital". */
+export const CAPITAL = "Entrada de capital (não é receita)";
 export type Extratos = Record<string, LinhaSalva[]>;
 export type RegraExtrato = { nome: string; categoria?: string | undefined };
 export type RegrasExtrato = Record<string, RegraExtrato>;
@@ -24,7 +28,7 @@ export function carregarExtratos(raw: string | null): Extratos {
     if (!Array.isArray(ls)) continue;
     out[conta] = (ls as LinhaSalva[]).filter((l) => l && typeof l.id === "string" && typeof l.data === "string" && Number.isFinite(Number(l.valor)))
       .map((l) => ({ id: l.id, data: l.data, descricao: String(l.descricao ?? ""), valor: Number(l.valor),
-        ...(l.nome ? { nome: String(l.nome) } : {}), ...(l.categoria ? { categoria: String(l.categoria) } : {}), ...(l.ignorada ? { ignorada: true } : {}) }));
+        ...(l.nome ? { nome: String(l.nome) } : {}), ...(l.categoria ? { categoria: String(l.categoria) } : {}), ...(l.ignorada ? { ignorada: true } : {}), ...(typeof l.lancado === "string" && l.lancado ? { lancado: l.lancado } : {}) }));
   }
   return out;
 }
@@ -66,17 +70,27 @@ export function nomeDaLinha(l: LinhaSalva, regras: RegrasExtrato): { nome: strin
   return { nome: l.nome || r?.nome || l.descricao, categoria: l.categoria ?? r?.categoria, porRegra: !l.nome && !!r };
 }
 
-export type Situacao = "no-painel" | "pendente" | "ignorada";
+/** "antes": dated before the account's opening balance, which already includes it (launching would count it twice). */
+export type Situacao = "no-painel" | "pendente" | "ignorada" | "antes";
 export type LinhaVista = LinhaSalva & { nomeFinal: string; categoriaFinal?: string | undefined; porRegra: boolean; situacao: Situacao; movimento?: string | undefined };
 
-/** Each line with its final name and whether it is already in the panel (paired with a movement of the same amount, up to 3 days apart). */
-export function analisarExtrato(linhas: LinhaSalva[], movimentos: MovimentoConta[], regras: RegrasExtrato): LinhaVista[] {
-  const ativas = linhas.filter((l) => !l.ignorada);
-  const { pares } = conciliar(ativas, movimentos);
+/**
+ * Each line with its final name and whether it is already in the panel: a launched line is tied to the movement
+ * it created; the others pair with a movement of the same amount up to 3 days apart (movements already tied are left out).
+ * `inicioEm` is the date of the account's opening balance.
+ */
+export function analisarExtrato(linhas: LinhaSalva[], movimentos: MovimentoConta[], regras: RegrasExtrato, inicioEm?: string | undefined): LinhaVista[] {
+  const porId = new Map(movimentos.map((m) => [m.id, m]));
+  const ligadas = new Map<string, string>();
+  for (const l of linhas) if (l.lancado && porId.has(l.lancado) && !l.ignorada) ligadas.set(l.id, l.lancado);
+  const usados = new Set(ligadas.values());
+  const livres = linhas.filter((l) => !l.ignorada && !ligadas.has(l.id));
+  const { pares } = conciliar(livres, movimentos.filter((m) => !usados.has(m.id)));
   const par = new Map(pares.map((p) => [p.linha.id, p.mov.nome]));
+  for (const [lid, mid] of ligadas) par.set(lid, porId.get(mid)!.nome);
   return linhas.map((l) => {
     const n = nomeDaLinha(l, regras);
-    const situacao: Situacao = l.ignorada ? "ignorada" : par.has(l.id) ? "no-painel" : "pendente";
+    const situacao: Situacao = l.ignorada ? "ignorada" : par.has(l.id) ? "no-painel" : inicioEm && l.data < inicioEm ? "antes" : "pendente";
     return { ...l, nomeFinal: n.nome, categoriaFinal: n.categoria, porRegra: n.porRegra, situacao, ...(par.has(l.id) ? { movimento: par.get(l.id) } : {}) };
   });
 }
@@ -97,4 +111,11 @@ export function totaisExtrato(vistas: LinhaVista[]) {
   return { entradas, saidas, resultado: entradas - saidas, pendentes: ativas.filter((l) => l.situacao === "pendente").length,
     grupos: [...grupos.values()].sort((a, b) => b.saidas + b.entradas - (a.saidas + a.entradas)),
     periodo: datas.length ? `${dataBR(datas[0]!)} a ${dataBR(datas[datas.length - 1]!)}` : "" };
+}
+
+/** A statement amount is in the account's currency: its value in reais (by the account rate) and, on a foreign account, the amount there. */
+export function valoresDoExtrato(valor: number, conta: { moeda?: string | undefined; cotacao?: number | undefined } | undefined): { reais: number; moeda?: number | undefined } {
+  const fora = !!conta?.moeda && conta.moeda !== "BRL";
+  const cot = fora ? (conta?.cotacao ?? 1) : 1;
+  return { reais: Math.round(Math.abs(valor) * cot * 100) / 100, ...(fora ? { moeda: Math.abs(valor) } : {}) };
 }
